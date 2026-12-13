@@ -105,6 +105,30 @@ td.statuscell{min-width:220px;max-width:300px;text-align:start;white-space:norma
 .note{background:var(--card);border-inline-start:4px solid var(--orange);padding:10px 14px;border-radius:8px;margin:10px 0;font-size:14px}
 @media (max-width:640px){main{padding:12px 10px 50px}.brand{font-size:16px}h1{font-size:20px}}
 @media print{header.top,.toolbar,.x,.btn{display:none!important}.wrap{max-height:none}}
+
+header.top{box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 6px 20px rgba(15,23,34,.22)}
+nav.tabs a{transition:background .15s,color .15s}
+nav.tabs a.on{box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.big{background:linear-gradient(135deg,var(--navy),#27527f)}
+.big .val{letter-spacing:-.3px}
+.shortcut{transition:background .15s}
+.shortcut:hover{filter:none;background:#b9d3f0}
+@media (prefers-color-scheme: dark){.shortcut:hover{background:#2c4a73}}
+table.t tbody tr:hover td{background:rgba(47,109,181,.09)}
+.in{transition:background .15s,box-shadow .15s}
+.in:focus{box-shadow:0 0 0 3px rgba(47,109,181,.28)}
+.bar{height:5px;background:var(--off);border-radius:9px;margin-top:6px;overflow:hidden;min-width:120px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),#3fa970);border-radius:9px;transition:width .7s cubic-bezier(.2,.7,.2,1)}
+.chip.fill{border:0;cursor:pointer;font-family:inherit;transition:transform .12s,filter .12s}
+.chip.fill:hover{filter:brightness(.94);transform:scale(1.06)}
+.chip.fill:active{transform:scale(.96)}
+#toasts{position:fixed;inset-inline:0;bottom:20px;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:99;pointer-events:none}
+.toast{background:var(--navy);color:#fff;padding:9px 20px;border-radius:999px;font-weight:600;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.28);animation:tin .22s ease both;transition:opacity .4s}
+.toast.bad{background:#b42318}.toast.out{opacity:0}
+@keyframes tin{from{opacity:0;transform:translateY(10px)}}
+a:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media (max-width:640px){nav.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}nav.tabs a{white-space:nowrap}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -1829,6 +1853,7 @@ const onChange = (f) => listeners.add(f);
 const emit = () => listeners.forEach((f) => f());
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
 const clean = (o) => JSON.parse(JSON.stringify(o, (k, v) => (v === undefined ? null : v)));
+const setPathG = (o, keys, val) => { for (let i = 0; i < keys.length - 1; i++) { const k = keys[i]; if (o[k] == null) o[k] = /^\d+$/.test(keys[i + 1]) ? [] : {}; o = o[k]; } o[keys[keys.length - 1]] = val; };
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
 let impl;
@@ -1843,6 +1868,7 @@ function demoBackend() {
   return {
     user: { uid: 'demo', email: 'وضع تجريبي (في المتصفح بس)' },
     onUser(cb) { cb(this.user); sync(); },
+    async setField(col, id, keys, val) { const i = data[col].findIndex((x) => x.id === id); if (i < 0) return; const c = JSON.parse(JSON.stringify(data[col][i])); setPathG(c, keys, val); data[col][i] = c; save(); sync(); },
     async add(col, d) { const id = uid(); data[col].push({ ...clean(d), id }); save(); sync(); return id; },
     async update(col, id, patch) { const i = data[col].findIndex((x) => x.id === id); if (i >= 0) { data[col][i] = { ...data[col][i], ...clean(patch) }; save(); sync(); } },
     async remove(col, ids) { const s = new Set([].concat(ids)); data[col] = data[col].filter((x) => !s.has(x.id)); save(); sync(); },
@@ -1860,7 +1886,7 @@ async function firebaseBackend() {
   const [appM, authM, fsM] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
   const app = appM.initializeApp(firebaseConfig);
   const auth = authM.getAuth(app);
-  const db = fsM.initializeFirestore(app, { localCache: fsM.persistentLocalCache() });
+  const db = fsM.initializeFirestore(app, { localCache: fsM.persistentLocalCache({ tabManager: fsM.persistentMultipleTabManager() }) });
   let uidNow = null, unsubs = [];
   const colRef = (c) => fsM.collection(db, 'users', uidNow, c);
   const stop = () => { unsubs.forEach((u) => u()); unsubs = []; };
@@ -1883,6 +1909,12 @@ async function firebaseBackend() {
     },
     google() { return authM.signInWithPopup(auth, new authM.GoogleAuthProvider()); },
     email(email, pass, create) { return create ? authM.createUserWithEmailAndPassword(auth, email, pass) : authM.signInWithEmailAndPassword(auth, email, pass); },
+    async setField(col, id, keys, val) {
+      const ref = fsM.doc(db, 'users', uidNow, col, id), top = keys[0];
+      const apply = (d) => { const c = JSON.parse(JSON.stringify(d || {})); setPathG(c, keys, val); return clean({ [top]: c[top] }); };
+      if (navigator.onLine) { try { await fsM.runTransaction(db, async (tx) => { tx.update(ref, apply((await tx.get(ref)).data())); }); return; } catch (e) { /* أوفلاين: نكمل بالطريقة العادية */ } }
+      await fsM.updateDoc(ref, apply(state[col].find((x) => x.id === id)));
+    },
     async add(col, d) { const ref = await fsM.addDoc(colRef(col), clean(d)); return ref.id; },
     async update(col, id, patch) { await fsM.updateDoc(fsM.doc(db, 'users', uidNow, col, id), clean(patch)); },
     async remove(col, ids) {
@@ -1922,6 +1954,25 @@ const { SEED } = Seed;
 
 const $app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function toast(msg, kind = 'ok') {
+  let box = document.getElementById('toasts');
+  if (!box) { box = document.createElement('div'); box.id = 'toasts'; document.body.appendChild(box); }
+  const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg; box.appendChild(t);
+  setTimeout(() => t.classList.add('out'), 1600); setTimeout(() => t.remove(), 2100);
+}
+let lastKey = '';
+function enhance(key) { // لحظة واحدة: الأرقام الكبيرة بتعدّ لحد قيمتها أول ما تفتح الصفحة
+  if (key === lastKey) return; lastKey = key;
+  document.querySelectorAll('.big .val').forEach((el) => {
+    const raw = el.textContent, to = parseFloat(raw.replace(/,/g, '')); if (!Number.isFinite(to) || !to) return;
+    const dec = (raw.split('.')[1] || '').length, t0 = performance.now();
+    const step = (now) => { const k = Math.min(1, (now - t0) / 650), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = k < 1 ? (to * e).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : raw; if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+document.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { const q = document.querySelector('[data-ui=q]'); if (q) { e.preventDefault(); q.focus(); } } });
+const ALLOW_SIGNUP = false; // اقفل التسجيل بالإيميل. الحماية الحقيقية في قواعد Firestore (شوف allowlist)
 const today = () => new Date().toISOString().slice(0, 10);
 const tol = () => (E.isNum(state.settings.tolerance) ? +state.settings.tolerance : E.DEFAULT_TOLERANCE);
 const CYCLES = ['شهري', 'كل كوارتر', 'على كل جهاز', 'مواعيد خاصة'];
@@ -1998,7 +2049,7 @@ function summaryTable(S, full) {
     : ['الشركة', 'المستحق', 'المدفوع', 'المتبقي', 'الحالة'];
   return `<div class="wrap"><table class="t"><thead><tr class="r1">${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>
   ${S.map((s) => `<tr><td><a href="#/track/${s.id}"><b>${esc(s.name)}</b></a></td><td class="num">${E.fmt(s.due)}</td><td class="num">${E.fmt(s.paid)}</td><td class="num">${E.fmt(s.left)}</td>
-   ${full ? `<td class="num">${E.fmt(s.distributed)}</td><td class="num">${E.fmt(s.undistributed)}</td><td>${s.wait}</td><td>${s.bad}</td>` : ''}<td>${chip(s.kind, s.text) || esc(s.text)}</td></tr>`).join('')}
+   ${full ? `<td class="num">${E.fmt(s.distributed)}</td><td class="num">${E.fmt(s.undistributed)}</td><td>${s.wait}</td><td>${s.bad}</td>` : ''}<td>${chip(s.kind, s.text) || esc(s.text)}${s.due > 0 ? `<div class="bar" title="${Math.round(Math.max(0, Math.min(100, s.paid / s.due * 100)))}% اتسدد"><i style="width:${Math.max(0, Math.min(100, s.paid / s.due * 100)).toFixed(0)}%"></i></div>` : ''}</td></tr>`).join('')}
   </tbody></table></div>`;
 }
 
@@ -2049,7 +2100,7 @@ function viewTrack(cid) {
     <td class="num">${E.fmt(c.due)}</td><td class="num">${E.fmt(c.got)}</td><td class="num">${E.fmt(c.left)}</td>
     ${used.map((it) => { const x = c.items[it]; return `<td class="num">${x.due === null ? '' : E.fmt(x.due)}</td>
       <td>${fld({ col: 'sales', id: s.id, path: 'received.' + it, type: 'num', value: (s.received || [])[it], cls: 'w-qty' })}</td>
-      <td>${chip(x.status.kind, x.status.text)}</td>`; }).join('')}
+      <td>${x.status.kind === 'wait' ? `<button class="chip s-wait fill" data-act="fill" data-sid="${s.id}" data-i="${it}" data-due="${x.due}" title="اضغط لو المبلغ وصل بالكامل">لسه · وصل؟</button>` : chip(x.status.kind, x.status.text)}</td>`; }).join('')}
     <td><button class="x" title="حذف السطر" data-act="del-sale" data-id="${s.id}">✕</button></td></tr>`).join('');
   return `
   <div class="toolbar">
@@ -2175,7 +2226,7 @@ function viewLogin() {
    <button class="btn sec" data-act="google" style="width:100%">الدخول بحساب Google</button>
    <p class="tag" style="text-align:center;margin:12px 0 4px">أو بالإيميل</p>
    <form data-form="login"><input type="email" name="email" placeholder="الإيميل" required autocomplete="email" dir="ltr"><input type="password" name="pass" placeholder="كلمة السر (6 حروف على الأقل)" required minlength="6" autocomplete="current-password" dir="ltr">
-   <button class="btn" type="submit" name="mode" value="in">دخول</button><button class="btn sec" type="submit" name="mode" value="up">إنشاء حساب جديد</button></form>
+   <button class="btn" type="submit" name="mode" value="in">دخول</button>${ALLOW_SIGNUP ? `<button class="btn sec" type="submit" name="mode" value="up">إنشاء حساب جديد</button>` : ''}</form>
    <div class="err">${esc(authErr)}</div></div></div>`;
 }
 
@@ -2187,7 +2238,7 @@ function layout(inner, p) {
   return `<header class="top"><div class="top-in"><div class="brand">📊 مستحقات الشركات</div>
    <nav class="tabs">${NAV.map(([k, l]) => `<a href="#/${k}" class="${k === p ? 'on' : ''}">${l}</a>`).join('')}</nav>
    <div class="who"><span>${esc(user?.email || '')}</span>${mode === 'firebase' ? '<button data-act="signout">خروج</button>' : ''}</div></div></header>
-   ${mode === 'demo' ? '<div class="banner">⚠ وضع تجريبي: البيانات محفوظة في المتصفح ده بس. حط إعدادات Firebase في js/config.js عشان تتحفظ أونلاين.</div>' : ''}
+   ${mode === 'demo' ? '<div class="banner">⚠ وضع تجريبي: البيانات محفوظة في المتصفح ده بس. حط إعدادات Firebase في firebaseConfig أعلى الملف عشان تتحفظ أونلاين.</div>' : ''}
    <main>${inner}</main>`;
 }
 
@@ -2199,13 +2250,14 @@ function render() {
   deferred = false;
   const key = a?.dataset?.fk; const sel = a && 'selectionStart' in a ? [a.selectionStart, a.selectionEnd] : null;
   const wrap = document.querySelector('.wrap'); const wy = window.scrollY, wl = wrap?.scrollLeft || 0, wt = wrap?.scrollTop || 0;
-  if (initErr) { $app.innerHTML = `<div class="login"><div class="card"><h1>تعذّر تشغيل Firebase</h1><p class="err">${esc(initErr)}</p><p>راجع js/config.js وتأكد من الإنترنت.</p></div></div>`; return; }
+  if (initErr) { $app.innerHTML = `<div class="login"><div class="card"><h1>تعذّر تشغيل Firebase</h1><p class="err">${esc(initErr)}</p><p>راجع firebaseConfig أعلى الملف وتأكد من الإنترنت.</p></div></div>`; return; }
   if (!user) { $app.innerHTML = viewLogin(); return; }
   const { p, id } = route();
   let inner;
   if (!state.ready) inner = '<p class="loading">جاري تحميل البيانات…</p>';
   else inner = { home: viewHome, summary: viewSummary, payments: viewPayments, prices: viewPrices, companies: viewCompanies, help: viewHelp, track: () => (id ? viewTrack(id) : viewTrackPicker()) }[p]?.() ?? viewHome();
   $app.innerHTML = layout(inner, NAV.some(([k]) => k === p) ? p : 'home');
+  if (state.ready) enhance(p + (id || ''));
   const w2 = document.querySelector('.wrap'); if (w2) { w2.scrollLeft = wl; w2.scrollTop = wt; }
   window.scrollTo(0, wy);
   if (key) { const el = [...document.querySelectorAll('[data-fk]')].find((e) => e.dataset.fk === key); if (el) { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange && el.type === 'text') try { el.setSelectionRange(...sel); } catch (e) { /* ignore */ } } }
@@ -2236,11 +2288,7 @@ document.addEventListener('change', async (e) => {
   if (val === undefined) { alert('اكتب رقم صحيح'); render(); return; }
   if (col === 'sales' && path === 'qty' && val !== null && val <= 0) { alert('العدد لازم يكون أكبر من صفر'); render(); return; }
   if (col === 'companies' && path === 'name' && !val) { alert('اسم الشركة مطلوب'); render(); return; }
-  const keys = path.split('.');
-  let patch;
-  if (keys.length === 1) patch = { [keys[0]]: val };
-  else { const clone = JSON.parse(JSON.stringify(doc[keys[0]] ?? (/^\d+$/.test(keys[1]) ? [] : {}))); setPath(clone, keys.slice(1), val); patch = { [keys[0]]: clone }; }
-  try { await api.update(col, id, patch); } catch (err) { alert('فشل الحفظ: ' + err.message); }
+  try { await api.setField(col, id, path.split('.'), val); toast('اتحفظ ✓'); } catch (err) { toast('فشل الحفظ: ' + err.message, 'bad'); }
   if (deferred) schedule();
 });
 
@@ -2288,13 +2336,15 @@ document.addEventListener('click', async (e) => {
         await api.remove('prices', ps.map((x) => x.id)); await api.remove('sales', ss.map((x) => x.id)); await api.remove('payments', pay.map((x) => x.id)); await api.remove('companies', id);
       }
     } else if (act === 'del-payment') { if (confirm('تحذف الدفعة دي؟')) await api.remove('payments', id); }
-    else if (act === 'seed') await seed();
+    else if (act === 'fill') { await api.setField('sales', b.dataset.sid, ['received', b.dataset.i], +b.dataset.due); toast('اتسجل إنه وصل ✓'); }
+    else if (act === 'seed') { b.disabled = true; await seed(); toast('اتحملت بيانات OPPO وVIVO'); }
     else if (act === 'google') { authErr = ''; await backend.google(); }
     else if (act === 'signout') await backend.signOut();
   } catch (err) { authErr = authMsg(err); alert(authErr); render(); }
 });
 
 async function seed() {
+  if (state.companies.length) return; // منع التكرار
   const cids = await api.batchAdd(SEED.companies.map((c, i) => ['companies', { ...c, order: nextOrder() + i }]));
   const idBy = Object.fromEntries(SEED.companies.map((c, i) => [c.name, cids[i]]));
   await api.batchAdd(SEED.prices.map((p, i) => ['prices', { companyId: idBy[p.company], model: p.model, companyPrice: p.companyPrice, sellPrice: p.sellPrice, showcase: p.showcase, overrides: p.overrides, order: nextOrder() + i }]));
