@@ -148,7 +148,7 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offse
 .rqty{font-size:22px;font-weight:700;color:var(--navy)}.rchips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.rfoot{display:flex;gap:10px;align-items:center;justify-content:space-between}
 .prow{display:flex;gap:10px;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}.prow small{color:var(--muted)}
 .fab{position:fixed;bottom:20px;left:20px;z-index:30;background:var(--orange);color:#fff;border:0;border-radius:999px;padding:13px 22px;font:inherit;font-weight:700;font-size:16px;box-shadow:0 8px 24px rgba(0,0,0,.3);cursor:pointer}
-.ov{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}.ov-bg{position:absolute;inset:0;background:rgba(10,16,26,.55)}
+.pay-ov{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}.ov-bg{position:absolute;inset:0;background:rgba(10,16,26,.55)}
 .modal{position:relative;width:100%;max-width:400px;display:flex;flex-direction:column;gap:10px}
 @media (max-width:820px){.reg{grid-template-columns:1fr}.entry{position:static}}
 </style>
@@ -166,9 +166,11 @@ const firebaseConfig = {
   messagingSenderId: '604380695064',
   appId: '1:604380695064:web:6694a84d4b50b9c00e916d',
 };
+// حط هنا الـ UID بتاع حسابك (Firebase ← Authentication ← Users). انت صاحب البيانات، ومحدش تاني يدخل غير اللي تضيفه.
+const OWNER_UID = 'PUT_YOUR_UID_HERE';
 const isConfigured = () => !String(firebaseConfig.apiKey).startsWith('PASTE_');
 
-return { firebaseConfig, isConfigured };
+return { firebaseConfig, isConfigured, OWNER_UID };
 })();
 
 const Engine = (() => {
@@ -266,7 +268,8 @@ function saleCalc(sale, company, price, tol = DEFAULT_TOLERANCE, alloc = []) {
   out.items = [];
   const qty = sale.qty;
   const hasQty = isNum(qty) && +qty > 0;
-  let dueSum = 0, gotSum = 0;
+  let dueSum = 0, gotSum = 0, noPrice = false;
+  const C = sale.snap ? sale.snap.C : price.companyPrice; // البيعة المتثبتة بتتحسب بسعرها القديم
   const wait = [], bad = [];
   for (let i = 0; i < MAX_ITEMS + MAX_OFFERS; i++) {
     if (!used.includes(i)) { out.items.push({ used: false, due: null, status: { kind: '', text: '' } }); continue; }
@@ -276,7 +279,11 @@ function saleCalc(sale, company, price, tol = DEFAULT_TOLERANCE, alloc = []) {
       const a = (alloc || []).find((z) => z.oi === i - MAX_ITEMS);
       if (!a) { out.items.push({ used: true, due: null, status: { kind: '', text: '' } }); continue; }
       due = round2(a.qty * +company.offers[a.oi].amount);
-    } else { const p = itemParams(company, price, i); due = round2(+qty * (+price.companyPrice * p.pct + p.fixed) * (1 - p.tax)); }
+    } else {
+      const p = sale.snap ? sale.snap.items[i] : itemParams(company, price, i);
+      if (p.pct && !isNum(C)) { noPrice = true; out.items.push({ used: true, due: null, status: { kind: '', text: '' } }); continue; }
+      due = round2(+qty * (n(C) * p.pct + p.fixed) * (1 - p.tax));
+    }
     const rec = (sale.received || [])[i];
     const st = itemStatus(due, rec, tol);
     dueSum += due;
@@ -287,6 +294,7 @@ function saleCalc(sale, company, price, tol = DEFAULT_TOLERANCE, alloc = []) {
   }
   out.due = dueSum; out.got = gotSum; out.left = dueSum - gotSum;
   if (!hasQty) { out.status = '⚠ اكتب العدد'; out.statusKind = 'bad'; return out; }
+  if (noPrice) { out.status = '⚠ سعر الشركة مش مكتوب للموديل ده'; out.statusKind = 'bad'; return out; }
   if (!wait.length && !bad.length) { out.status = '✔ كله وصل'; out.statusKind = 'ok'; return out; }
   out.status =
     (bad.length ? '⚠ ناقص/غلط: ' + bad.join('، ') : '') +
@@ -294,6 +302,12 @@ function saleCalc(sale, company, price, tol = DEFAULT_TOLERANCE, alloc = []) {
     (wait.length ? '⏳ لسه: ' + wait.join('، ') : '');
   out.statusKind = bad.length ? 'bad' : 'wait';
   return out;
+}
+
+// صورة من السعر والنسب وقت التثبيت
+function snapshot(company, price) {
+  if (!price || !isNum(price.companyPrice)) return null;
+  return { C: +price.companyPrice, items: [...Array(MAX_ITEMS)].map((_, i) => { const p = itemParams(company, price, i); return { pct: p.pct, fixed: p.fixed, tax: p.tax }; }) };
 }
 
 // الملخص لشركة واحدة (شيت ملخص)
@@ -318,1576 +332,17 @@ function companySummary(company, sales, prices, payments, tol = DEFAULT_TOLERANC
   return { id: company.id, name: company.name, due: B, paid: C, left: D, distributed: E, undistributed: C - E, wait: G, bad: H, kind, text };
 }
 
-return { MAX_ITEMS, MAX_OFFERS, offerAlloc, usedWithOffers, DEFAULT_TOLERANCE, isNum, n, round2, fmt, fmtShort, itemName, usedItems, itemParams, defaultShowcase, priceCalc, itemStatus, saleCalc, companySummary };
-})();
-
-const Seed = (() => {
-// Generated from Device_Tracking.xlsx (OPPO + VIVO owner data)
-const SEED = {
- "settings": {
-  "tolerance": 10
- },
- "companies": [
-  {
-   "name": "OPPO",
-   "cycle": null,
-   "showcase": 200,
-   "items": [
-    {
-     "name": "يافطه",
-     "pct": 0.006,
-     "fixed": null,
-     "tax": null
-    },
-    {
-     "name": "شوب",
-     "pct": 0.004,
-     "fixed": null,
-     "tax": null
-    },
-    {
-     "name": "اكتفه",
-     "pct": 0.005,
-     "fixed": null,
-     "tax": null
-    },
-    {
-     "name": "ايداع",
-     "pct": 0.0025,
-     "fixed": null,
-     "tax": null
-    },
-    {
-     "name": "نقاط التاجر",
-     "pct": null,
-     "fixed": null,
-     "tax": null
-    },
-    {
-     "name": "نقاط البروموتر",
-     "pct": null,
-     "fixed": null,
-     "tax": null
-    },
-    {
-     "name": "",
-     "pct": null,
-     "fixed": null,
-     "tax": null
-    },
-    {
-     "name": "",
-     "pct": null,
-     "fixed": null,
-     "tax": null
-    }
-   ]
-  },
-  {
-   "name": "VIVO",
-   "cycle": null,
-   "showcase": 200,
-   "items": [
-    {
-     "name": "البرنامج",
-     "pct": 0.025,
-     "fixed": null,
-     "tax": 0.05
-    },
-    {
-     "name": "هدن",
-     "pct": 0.01,
-     "fixed": null,
-     "tax": 0.05
-    },
-    {
-     "name": "نفحه",
-     "pct": null,
-     "fixed": 50,
-     "tax": 0.05
-    },
-    {
-     "name": "مبلغ البروموتر",
-     "pct": null,
-     "fixed": null,
-     "tax": 0.15
-    },
-    {
-     "name": "",
-     "pct": null,
-     "fixed": null,
-     "tax": null
-    },
-    {
-     "name": "",
-     "pct": null,
-     "fixed": null,
-     "tax": null
-    },
-    {
-     "name": "",
-     "pct": null,
-     "fixed": null,
-     "tax": null
-    },
-    {
-     "name": "",
-     "pct": null,
-     "fixed": null,
-     "tax": null
-    }
-   ]
-  }
- ],
- "prices": [
-  {
-   "company": "OPPO",
-   "model": "A6 4/128",
-   "companyPrice": 12880,
-   "sellPrice": 12675,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 70
-    },
-    {
-     "pct": null,
-     "fixed": 122.5
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "A6 6/128",
-   "companyPrice": 14720,
-   "sellPrice": 14525,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 87.5
-    },
-    {
-     "pct": null,
-     "fixed": 87.5
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "A6 8/256",
-   "companyPrice": 16560,
-   "sellPrice": 16325,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 105
-    },
-    {
-     "pct": null,
-     "fixed": 105
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "A6 5g 8/256",
-   "companyPrice": 19320,
-   "sellPrice": 19050,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 105
-    },
-    {
-     "pct": null,
-     "fixed": 105
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "a6x 4/64",
-   "companyPrice": 9500,
-   "sellPrice": 9400,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 52.5
-    },
-    {
-     "pct": null,
-     "fixed": 87.5
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "a6x 4/128",
-   "companyPrice": 11400,
-   "sellPrice": 11275,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 70
-    },
-    {
-     "pct": null,
-     "fixed": 87.5
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "a6t 6/128 5g",
-   "companyPrice": 11595,
-   "sellPrice": 12250,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 35
-    },
-    {
-     "pct": null,
-     "fixed": 105
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "A6 PRO 4G",
-   "companyPrice": 15640,
-   "sellPrice": 16700,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 38.5
-    },
-    {
-     "pct": null,
-     "fixed": 105
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "A6 PRO 5G",
-   "companyPrice": 17480,
-   "sellPrice": 18150,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 38.5
-    },
-    {
-     "pct": null,
-     "fixed": 157.5
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "reno 15f 8/256",
-   "companyPrice": 23920,
-   "sellPrice": 23400,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 157.5
-    },
-    {
-     "pct": null,
-     "fixed": 210
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "reno 15f 12/256",
-   "companyPrice": 25760,
-   "sellPrice": 25150,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 175
-    },
-    {
-     "pct": null,
-     "fixed": 227.5
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "reno 15 5g 12/256",
-   "companyPrice": 30360,
-   "sellPrice": 29600,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 175
-    },
-    {
-     "pct": null,
-     "fixed": 297.5
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "reno 15 5g 12/512",
-   "companyPrice": 34040,
-   "sellPrice": 33200,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 210
-    },
-    {
-     "pct": null,
-     "fixed": 315
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "reno 15 pro",
-   "companyPrice": 37995,
-   "sellPrice": 46000,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 245
-    },
-    {
-     "pct": null,
-     "fixed": 350
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "reno 16f 8/256",
-   "companyPrice": 28495,
-   "sellPrice": 27400,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 245
-    },
-    {
-     "pct": null,
-     "fixed": 315
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "reno 16f 12/256",
-   "companyPrice": 32295,
-   "sellPrice": 31350,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 280
-    },
-    {
-     "pct": null,
-     "fixed": 332.5
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "reno 16 5g 12/256",
-   "companyPrice": 37995,
-   "sellPrice": 37000,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 315
-    },
-    {
-     "pct": null,
-     "fixed": 385
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "find x10 256",
-   "companyPrice": 73600,
-   "sellPrice": 65500,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 350
-    },
-    {
-     "pct": null,
-     "fixed": 525
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "OPPO",
-   "model": "find x10 pro max 512",
-   "companyPrice": 92000,
-   "sellPrice": 65500,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 350
-    },
-    {
-     "pct": null,
-     "fixed": 525
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "y05 4/64",
-   "companyPrice": 9120,
-   "sellPrice": 8850,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 70
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "y05 4/128",
-   "companyPrice": 10450,
-   "sellPrice": 10100,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 80
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "y05e 4/64",
-   "companyPrice": 8170,
-   "sellPrice": 8100,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 60
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "Y11D 4/128",
-   "companyPrice": 11717,
-   "sellPrice": 11250,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 90
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "Y11D 6/128",
-   "companyPrice": 13577,
-   "sellPrice": 13100,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 100
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "y500  6/256",
-   "companyPrice": 19050,
-   "sellPrice": 17500,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 180
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "y500  8/256",
-   "companyPrice": 20960,
-   "sellPrice": 20000,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 200
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "y31D6/128",
-   "companyPrice": 14879,
-   "sellPrice": 14000,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 130
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "y31D 6/256",
-   "companyPrice": 15809,
-   "sellPrice": 15000,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 150
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "y31D 8/256",
-   "companyPrice": 18000,
-   "sellPrice": 17250,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 160
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "Y21 5G 4L128",
-   "companyPrice": 13020,
-   "sellPrice": 12600,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 110
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "v70 fe 8/256",
-   "companyPrice": 24760,
-   "sellPrice": 25000,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 310
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "v70 fe 12/256",
-   "companyPrice": 26660,
-   "sellPrice": 26650,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 340
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "v70 5G 12/256",
-   "companyPrice": 35200,
-   "sellPrice": 35500,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 440
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "v70 5G 8/256",
-   "companyPrice": 32350,
-   "sellPrice": 32500,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 410
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  },
-  {
-   "company": "VIVO",
-   "model": "v80 8/256",
-   "companyPrice": 39900,
-   "sellPrice": 37500,
-   "showcase": null,
-   "overrides": [
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": 500
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    },
-    {
-     "pct": null,
-     "fixed": null
-    }
-   ]
-  }
- ]
-};
-
-return { SEED };
+return { snapshot, MAX_ITEMS, MAX_OFFERS, offerAlloc, usedWithOffers, DEFAULT_TOLERANCE, isNum, n, round2, fmt, fmtShort, itemName, usedItems, itemParams, defaultShowcase, priceCalc, itemStatus, saleCalc, companySummary };
 })();
 
 const Store = (() => {
-const { firebaseConfig, isConfigured } = Config;
+const { firebaseConfig, isConfigured, OWNER_UID } = Config;
+const owner = OWNER_UID.startsWith('PUT_') ? '' : OWNER_UID.trim();
 const { DEFAULT_TOLERANCE } = Engine;
 // طبقة التخزين: Firebase (Auth + Firestore) أو وضع تجريبي بـ localStorage بنفس الواجهة
 
 const COLS = ['companies', 'prices', 'sales', 'payments'];
-const state = { companies: [], prices: [], sales: [], payments: [], settings: { tolerance: DEFAULT_TOLERANCE }, ready: false };
+const state = { companies: [], prices: [], sales: [], payments: [], settings: { tolerance: DEFAULT_TOLERANCE }, ready: false, role: 'admin', members: [], error: '' };
 const mode = isConfigured() ? 'firebase' : 'demo';
 
 const listeners = new Set();
@@ -1934,18 +389,41 @@ async function firebaseBackend() {
   const stop = () => { unsubs.forEach((u) => u()); unsubs = []; };
   const loaded = new Set();
   const markReady = (k) => { loaded.add(k); if (loaded.size >= COLS.length + 1) state.ready = true; emit(); };
+  const fail = (e) => { console.error(e); state.error = e.code === 'permission-denied' ? 'مش مسموح بقراءة البيانات. راجع قواعد Firestore والـ UID.' : e.message; emit(); };
+  const memberRef = (email) => fsM.doc(db, 'users', owner, 'members', email);
+  let memberUnsub = null;
+  const clear = () => { stop(); uidNow = null; for (const c of COLS) state[c] = []; state.members = []; state.ready = false; state.error = ''; };
+  // صاحب البيانات مدير على طول، وغيره لازم يكون متضاف في قايمة المستخدمين
+  function open(role) {
+    state.role = role; uidNow = owner; listen();
+    if (role === 'admin') unsubs.push(fsM.onSnapshot(fsM.collection(db, 'users', owner, 'members'), (snap) => { state.members = snap.docs.map((d) => ({ ...d.data(), email: d.id })); emit(); }, fail));
+  }
+  function start(u) {
+    if (!owner) { state.role = 'admin'; uidNow = u.uid; listen(); return; }
+    if (u.uid === owner) { open('admin'); return; }
+    state.role = 'checking';
+    let last = null;
+    memberUnsub = fsM.onSnapshot(memberRef((u.email || '').toLowerCase()), (d) => {
+      const role = d.exists() ? (d.data().role === 'admin' ? 'admin' : 'viewer') : 'none';
+      if (role === last) return;
+      last = role; clear();
+      if (role === 'none') state.role = 'none'; else open(role);
+      emit();
+    }, () => { clear(); state.role = 'none'; emit(); });
+  }
   function listen() {
     stop(); loaded.clear(); state.ready = false;
     for (const c of COLS) {
-      unsubs.push(fsM.onSnapshot(colRef(c), (snap) => { state[c] = snap.docs.map((d) => ({ ...d.data(), id: d.id })).sort(byOrder); markReady(c); }, (e) => console.error(c, e)));
+      unsubs.push(fsM.onSnapshot(colRef(c), (snap) => { state[c] = snap.docs.map((d) => ({ ...d.data(), id: d.id })).sort(byOrder); markReady(c); }, fail));
     }
-    unsubs.push(fsM.onSnapshot(fsM.doc(db, 'users', uidNow, 'meta', 'settings'), (d) => { state.settings = { tolerance: DEFAULT_TOLERANCE, ...(d.data() || {}) }; markReady('settings'); }, (e) => console.error('settings', e)));
+    unsubs.push(fsM.onSnapshot(fsM.doc(db, 'users', uidNow, 'meta', 'settings'), (d) => { state.settings = { tolerance: DEFAULT_TOLERANCE, ...(d.data() || {}) }; markReady('settings'); }, fail));
   }
   return {
     get user() { return auth.currentUser; },
     onUser(cb) {
       authM.onAuthStateChanged(auth, (u) => {
-        if (u) { uidNow = u.uid; listen(); } else { stop(); uidNow = null; for (const c of COLS) state[c] = []; state.ready = false; }
+        memberUnsub?.(); memberUnsub = null; clear();
+        if (u) start(u);
         cb(u);
       });
     },
@@ -1974,6 +452,21 @@ async function firebaseBackend() {
       await b.commit(); return ids;
     },
     signOut() { return authM.signOut(auth); },
+    // الحساب بيتعمل من نسخة تانية من التطبيق عشان انت ما تخرجش من حسابك
+    async addMember(email, pass, role) {
+      const app2 = appM.getApps().find((a) => a.name === 'adder') || appM.initializeApp(firebaseConfig, 'adder');
+      const auth2 = authM.getAuth(app2);
+      await authM.setPersistence(auth2, authM.inMemoryPersistence);
+      let existed = false;
+      try { await authM.createUserWithEmailAndPassword(auth2, email, pass); }
+      catch (e) { if (e.code !== 'auth/email-already-in-use') throw e; existed = true; }
+      await authM.signOut(auth2);
+      await fsM.setDoc(memberRef(email), { role });
+      return existed;
+    },
+    async setRole(email, role) { await fsM.setDoc(memberRef(email), { role }); },
+    async removeMember(email) { await fsM.deleteDoc(memberRef(email)); },
+    resetPassword(email) { return authM.sendPasswordResetEmail(auth, email); },
   };
 }
 
@@ -1986,13 +479,12 @@ const nextOrder = () => Date.now() + Math.random();
 const newId = uid;
 const resetDemo = () => impl.reset && impl.reset();
 
-return { COLS, state, mode, onChange, initStore, api, nextOrder, newId, resetDemo };
+return { owner, COLS, state, mode, onChange, initStore, api, nextOrder, newId, resetDemo };
 })();
 
 (() => {
-const { state, mode, initStore, api, onChange, nextOrder } = Store;
+const { owner, state, mode, initStore, api, onChange, nextOrder } = Store;
 const E = Engine;
-const { SEED } = Seed;
 
 const $app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2016,11 +508,40 @@ function enhance(key) { // لحظة واحدة: الأرقام الكبيرة ب
 document.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { const q = document.querySelector('[data-ui=q]'); if (q) { e.preventDefault(); q.focus(); } } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.payOpen) { ui.payOpen = false; render(); } });
 const ALLOW_SIGNUP = false; // اقفل التسجيل بالإيميل. الحماية الحقيقية في قواعد Firestore (شوف allowlist)
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const tol = () => (E.isNum(state.settings.tolerance) ? +state.settings.tolerance : E.DEFAULT_TOLERANCE);
 const CYCLES = ['شهري', 'كل كوارتر', 'على كل جهاز', 'مواعيد خاصة'];
 const kindCls = { ok: 's-ok', done: 's-ok', wait: 's-wait', bad: 's-bad', short: 's-bad', over: 's-bad' };
 
+const readOnly = () => state.role !== 'admin';
+function lockView() {
+  $app.querySelectorAll('[data-form="payment"], .fab, a[href="#/register"]').forEach((el) => el.remove());
+  $app.querySelectorAll('[data-col], [data-setting]').forEach((el) => { el.disabled = true; });
+  $app.querySelectorAll('[data-import]').forEach((el) => el.closest('label').remove());
+  $app.querySelectorAll('main [data-act]').forEach((el) => {
+    const a = el.dataset.act;
+    if (a === 'price-co') return;
+    if (a === 'fill') { el.textContent = el.textContent.replace(/\s*[·—]\s*وصل؟/, ''); el.disabled = true; }
+    else if (a === 'offer-model') el.disabled = true;
+    else el.remove();
+  });
+}
+const ROLES = { viewer: 'يشوف بس', admin: 'نفس صلاحياتي' };
+const roleOptions = (sel) => Object.entries(ROLES).map(([v, l]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${l}</option>`).join('');
+function viewUsers() {
+  return `<h1>👥 المستخدمين</h1><p class="sub">محدش يقدر يدخل ويشوف البيانات غيرك وغير اللي تضيفهم هنا.</p>
+  <form class="card inline" data-form="member" style="margin-bottom:14px">
+    <label class="field">الجيميل<input class="in" type="email" name="email" dir="ltr" required autocomplete="off"></label>
+    <label class="field">الباسورد (6 حروف على الأقل)<input class="in" type="text" name="pass" dir="ltr" required minlength="6" autocomplete="off"></label>
+    <label class="field">الصلاحية<select class="in" name="role">${roleOptions('viewer')}</select></label>
+    <button class="btn" type="submit">➕ إضافة مستخدم</button></form>
+  <div class="wrap"><table class="t"><thead><tr class="r1"><th>الجيميل</th><th>الصلاحية</th><th>الباسورد</th><th></th></tr></thead><tbody>
+  ${state.members.map((m) => `<tr><td dir="ltr">${esc(m.email)}</td><td><select class="in" data-member="${esc(m.email)}">${roleOptions(m.role)}</select></td>
+    <td><button class="btn sec" data-act="reset-pass" data-id="${esc(m.email)}">ابعتله رابط تغيير الباسورد</button></td>
+    <td><button class="x" data-act="del-member" data-id="${esc(m.email)}" title="حذف المستخدم">✕</button></td></tr>`).join('') || '<tr><td colspan="4" class="empty">لسه ما ضفتش حد.</td></tr>'}
+  </tbody></table></div>`;
+}
+const gate = (html) => `<div class="login"><div class="card">${html}<button class="btn sec" data-act="signout" style="width:100%">خروج</button></div></div>`;
 let user = null, backend = null, authErr = '', initErr = '';
 const ui = { q: '', st: 'all', priceCo: null, rc: null, rp: null, rq: 1, rd: '', rs: '', payOpen: false };
 
@@ -2060,8 +581,8 @@ function viewHome() {
   return `
   <h1>🏠 متابعة مستحقات الشركات</h1>
   <p class="sub">كل جهاز وكل بند فلوس وكل دفعة تحت السيطرة</p>
-  ${empty ? `<div class="card empty"><p><b>لسه مفيش شركات.</b></p><p>تقدر تبدأ ببيانات الأونر الجاهزة (OPPO وVIVO بكل موديلاتها ونسبها) أو تضيف شركتك بنفسك.</p>
-     <button class="btn" data-act="seed">⬇ تحميل بيانات OPPO وVIVO</button> &nbsp; <a class="btn sec" href="#/companies" style="display:inline-block">🏢 إضافة شركة</a></div>` : ''}
+  ${empty ? `<div class="card empty"><p><b>لسه مفيش شركات.</b></p><p>تقدر تستورد ملف البيانات من جهازك أو تضيف شركتك بنفسك.</p>
+     <label class="btn">⬆ استيراد ملف البيانات<input type="file" accept=".json" data-import hidden></label> &nbsp; <a class="btn sec" href="#/companies" style="display:inline-block">🏢 إضافة شركة</a></div>` : ''}
   <h2>الأرقام الكبيرة</h2>
   <div class="grid-cards">
     ${bigCard('إجمالي المستحق على الشركات', E.fmt(sum('due')))}
@@ -2243,7 +764,7 @@ function viewRegister() {
       <div class="rchips">${chips}</div><div class="rfoot">${chip(r.statusKind, r.status)}<span class="tag">المفروض ${E.fmt(r.due)}</span></div></div>`;
   }).join('') || '<div class="card empty">لسه مفيش بيعات. سجّل أول بيعة من الشمال.</div>';
   const pays = state.payments.slice().reverse().slice(0, 5).map((p) => `<div class="prow"><b>${esc(coName(p.companyId))}</b><span>${E.fmt(p.amount)}</span><small>${esc(p.date || '')}</small></div>`).join('');
-  const modal = !ui.payOpen ? '' : `<div class="ov"><div class="ov-bg" data-act="pay-close"></div>
+  const modal = !ui.payOpen ? '' : `<div class="pay-ov"><div class="ov-bg" data-act="pay-close"></div>
     <form class="modal card" data-form="payment"><h2 style="margin-top:0">💰 تسجيل دفعة من شركة</h2>
       <label class="field">الشركة<select class="in" name="companyId">${state.companies.map((c) => `<option value="${c.id}" ${c.id === co.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
       <label class="field">المبلغ<input class="in" name="amount" inputmode="decimal" autocomplete="off" autofocus></label>
@@ -2343,7 +864,7 @@ function viewHelp() {
 
 function viewLogin() {
   return `<div class="login"><div class="card"><h1>📊 متابعة مستحقات الشركات</h1><p class="sub" style="text-align:center">سجّل دخولك عشان تشوف بياناتك</p>
-   <button class="btn sec" data-act="google" style="width:100%">الدخول بحساب Google</button>
+   <button class="btn sec" data-act="google" style="width:100%">دخول صاحب الموقع بحساب Google</button>
    <p class="tag" style="text-align:center;margin:12px 0 4px">أو بالإيميل</p>
    <form data-form="login"><input type="email" name="email" placeholder="الإيميل" required autocomplete="email" dir="ltr"><input type="password" name="pass" placeholder="كلمة السر (6 حروف على الأقل)" required minlength="6" autocomplete="current-password" dir="ltr">
    <button class="btn" type="submit" name="mode" value="in">دخول</button>${ALLOW_SIGNUP ? `<button class="btn sec" type="submit" name="mode" value="up">إنشاء حساب جديد</button>` : ''}</form>
@@ -2356,9 +877,10 @@ const route = () => { const [, p = 'home', id] = location.hash.replace(/^#\/?/, 
 
 function layout(inner, p) {
   return `<header class="top"><div class="top-in"><div class="brand">📊 مستحقات الشركات</div>
-   <nav class="tabs">${NAV.map(([k, l]) => `<a href="#/${k}" class="${k === p ? 'on' : ''}">${l}</a>`).join('')}</nav>
+   <nav class="tabs">${[...NAV, ...(owner && !readOnly() ? [['users', '👥 المستخدمين']] : [])].map(([k, l]) => `<a href="#/${k}" class="${k === p ? 'on' : ''}">${l}</a>`).join('')}</nav>
    <div class="who"><span>${esc(user?.email || '')}</span>${mode === 'firebase' ? '<button data-act="signout">خروج</button>' : ''}</div></div></header>
    ${mode === 'demo' ? '<div class="banner">⚠ وضع تجريبي: البيانات محفوظة في المتصفح ده بس. حط إعدادات Firebase في firebaseConfig أعلى الملف عشان تتحفظ أونلاين.</div>' : ''}
+   ${mode === 'firebase' && !owner ? `<div class="banner">لتفعيل المستخدمين: حط الـ UID ده مكان PUT_YOUR_UID_HERE في الملف: <b dir="ltr">${esc(user?.uid || '')}</b></div>` : ''}
    <main>${inner}</main>`;
 }
 
@@ -2372,11 +894,17 @@ function render() {
   const wrap = document.querySelector('.wrap'); const wy = window.scrollY, wl = wrap?.scrollLeft || 0, wt = wrap?.scrollTop || 0;
   if (initErr) { $app.innerHTML = `<div class="login"><div class="card"><h1>تعذّر تشغيل Firebase</h1><p class="err">${esc(initErr)}</p><p>راجع firebaseConfig أعلى الملف وتأكد من الإنترنت.</p></div></div>`; return; }
   if (!user) { $app.innerHTML = viewLogin(); return; }
-  const { p, id } = route();
+  if (state.role === 'checking') { $app.innerHTML = '<p class="loading">جاري التحقق…</p>'; return; }
+  if (state.role === 'none') { $app.innerHTML = gate(`<h1>مش مسموح لك بالدخول</h1><p dir="ltr" style="text-align:center">${esc(user.email || '')}</p><p>اطلب من صاحب الموقع يضيفك.</p>`); return; }
+  let { p, id } = route();
+  const manage = !!owner && !readOnly();
+  if ((readOnly() && p === 'register') || (p === 'users' && !manage)) p = 'home';
   let inner;
-  if (!state.ready) inner = '<p class="loading">جاري تحميل البيانات…</p>';
-  else inner = { home: viewHome, register: viewRegister, summary: viewSummary, payments: viewPayments, prices: viewPrices, companies: viewCompanies, help: viewHelp, track: () => (id ? viewTrack(id) : viewTrackPicker()) }[p]?.() ?? viewHome();
-  $app.innerHTML = layout(inner, NAV.some(([k]) => k === p) ? p : 'home');
+  if (state.error) inner = `<div class="card empty err">${esc(state.error)}</div>`;
+  else if (!state.ready) inner = '<p class="loading">جاري تحميل البيانات…</p>';
+  else inner = { home: viewHome, register: viewRegister, summary: viewSummary, payments: viewPayments, prices: viewPrices, companies: viewCompanies, help: viewHelp, users: viewUsers, track: () => (id ? viewTrack(id) : viewTrackPicker()) }[p]?.() ?? viewHome();
+  $app.innerHTML = layout(inner, p);
+  if (readOnly()) lockView();
   if (state.ready) enhance(p + (id || ''));
   const w2 = document.querySelector('.wrap'); if (w2) { w2.scrollLeft = wl; w2.scrollTop = wt; }
   window.scrollTo(0, wy);
@@ -2395,8 +923,36 @@ const parse = (t, v) => {
   return x;
 };
 
+const saveFailed = (err) => toast('فشل الحفظ: ' + err.message, 'bad');
+// قبل ما سعر أو نسبة تتغير: يا إما نثبّت البيعات القديمة على السعر القديم، يا إما المستخدم يختار يعيد حسابها
+function keepOldSales(col, id, path, val, doc) {
+  const priceEdit = col === 'prices' && /^(companyPrice|overrides\.)/.test(path);
+  const itemEdit = col === 'companies' && /^items\.\d+\.(pct|fixed|tax)$/.test(path);
+  if (!priceEdit && !itemEdit) return;
+  const before = path.split('.').reduce((o, k) => o?.[k], doc);
+  if ((before ?? null) === val) return;
+  const pm = new Map(state.prices.map((p) => [p.id, p])), cm = new Map(state.companies.map((c) => [c.id, c]));
+  const list = state.sales.filter((s) => (priceEdit ? s.priceId === id : s.companyId === id) && pm.has(s.priceId)
+    && (s.snap || E.snapshot(cm.get(s.companyId), pm.get(s.priceId))));
+  if (!list.length) return;
+  const redo = confirm(`فيه ${list.length} سطر بيع متسجل قبل التعديل ده.\n\nموافق (OK) = أعيد حسابهم بالأرقام الجديدة (لو بتصلّح غلطة).\nإلغاء (Cancel) = يفضلوا على الأرقام القديمة، والجديد للبيعات الجاية بس.`);
+  for (const s of list) {
+    if (redo && s.snap) api.update('sales', s.id, { snap: null }).catch(saveFailed);
+    else if (!redo && !s.snap) api.update('sales', s.id, { snap: E.snapshot(cm.get(s.companyId), pm.get(s.priceId)) }).catch(saveFailed);
+  }
+}
+
 document.addEventListener('change', async (e) => {
   const t = e.target;
+  if (t.hasAttribute('data-import')) {
+    try {
+      const data = JSON.parse(await t.files[0].text());
+      if (!Array.isArray(data.companies) || !Array.isArray(data.prices)) throw new Error('الملف مش ملف بيانات');
+      await seed(data); toast('اتحملت البيانات ✓');
+    } catch (err) { alert('الاستيراد ما تمش: ' + err.message); }
+    return;
+  }
+  if (t.dataset.member) { backend.setRole(t.dataset.member, t.value).then(() => toast('اتحفظ ✓'), saveFailed); return; }
   if (t.dataset.nav === 'track') { location.hash = '#/track/' + t.value; return; }
   if (t.dataset.ui) { ui[t.dataset.ui] = t.value; render(); return; }
   if (t.dataset.setting) { const v = parse('num', t.value); api.setSettings({ [t.dataset.setting]: v ?? E.DEFAULT_TOLERANCE }); return; }
@@ -2408,7 +964,10 @@ document.addEventListener('change', async (e) => {
   if (val === undefined) { alert('اكتب رقم صحيح'); render(); return; }
   if (col === 'sales' && path === 'qty' && val !== null && val <= 0) { alert('العدد لازم يكون أكبر من صفر'); render(); return; }
   if (col === 'companies' && path === 'name' && !val) { alert('اسم الشركة مطلوب'); render(); return; }
-  try { await api.setField(col, id, path.split('.'), val); toast('اتحفظ ✓'); } catch (err) { toast('فشل الحفظ: ' + err.message, 'bad'); }
+  try {
+    keepOldSales(col, id, path, val, doc);
+    if (col === 'sales' && path === 'priceId' && doc.snap) api.update('sales', id, { snap: null }).catch(saveFailed);
+    await api.setField(col, id, path.split('.'), val); toast('اتحفظ ✓'); } catch (err) { toast('فشل الحفظ: ' + err.message, 'bad'); }
   if (deferred) schedule();
 });
 
@@ -2421,8 +980,23 @@ document.addEventListener('submit', async (e) => {
   if (kind === 'payment') {
     const amount = parse('num', String(fd.get('amount') || ''));
     if (!amount) { alert('اكتب مبلغ صحيح'); return; }
-    await api.add('payments', { date: fd.get('date') || today(), companyId: fd.get('companyId'), amount, notes: String(fd.get('notes') || '').trim(), order: nextOrder() });
-    ui.payOpen = false; toast('اتسجلت الدفعة ✓'); render();
+    const pay = { date: fd.get('date') || today(), companyId: fd.get('companyId'), amount, notes: String(fd.get('notes') || '').trim(), order: nextOrder() };
+    // بنفضّي الفورم قبل الحفظ: من غير نت الحفظ مش بيتأكد من السيرفر، والمبلغ كان بيفضل مكتوب
+    f.reset(); document.activeElement?.blur(); ui.payOpen = false;
+    api.add('payments', pay).catch((err) => alert('الدفعة ' + pay.amount + ' ما اتحفظتش: ' + err.message));
+    toast('اتسجلت الدفعة ✓'); render();
+  }
+  if (kind === 'member') {
+    const email = String(fd.get('email')).trim().toLowerCase(), btn = e.submitter;
+    btn.disabled = true;
+    try {
+      const existed = await backend.addMember(email, String(fd.get('pass')), fd.get('role'));
+      f.reset(); document.activeElement?.blur();
+      if (existed) alert('اتضاف. الإيميل ده كان ليه حساب قبل كده، فالباسورد القديم هو اللي شغال. لو نسيه، ابعتله رابط تغيير الباسورد.');
+      else toast('اتضاف المستخدم ✓');
+      render();
+    } catch (err) { alert(authMsg(err)); }
+    btn.disabled = false;
   }
   if (kind === 'login') {
     authErr = ''; render();
@@ -2465,8 +1039,10 @@ document.addEventListener('click', async (e) => {
     else if (act === 'reg-save') {
       const qty = Math.max(1, parseInt(arDigits(String(ui.rq)), 10) || 1);
       if (!ui.rc || !ui.rp) { toast('اختار الشركة والموديل الأول', 'bad'); return; }
-      await api.add('sales', { companyId: ui.rc, date: ui.rd || today(), priceId: ui.rp, qty, received: [], order: nextOrder() });
-      toast('اتسجلت البيعة ✓'); ui.rp = null; ui.rq = 1; render();
+      const sale = { companyId: ui.rc, date: ui.rd || today(), priceId: ui.rp, qty, received: [], order: nextOrder() };
+      ui.rp = null; ui.rq = 1; document.activeElement?.blur();
+      api.add('sales', sale).catch((err) => alert('البيعة ما اتحفظتش: ' + err.message));
+      toast('اتسجلت البيعة ✓'); render();
     }
     else if (act === 'add-offer') {
       const c = state.companies.find((x) => x.id === id);
@@ -2484,13 +1060,14 @@ document.addEventListener('click', async (e) => {
       await api.setField('companies', id, ['offers', b.dataset.oi, 'models'], [...m]);
     }
     else if (act === 'fill') { await api.setField('sales', b.dataset.sid, ['received', b.dataset.i], +b.dataset.due); toast('اتسجل إنه وصل ✓'); }
-    else if (act === 'seed') { b.disabled = true; await seed(); toast('اتحملت بيانات OPPO وVIVO'); }
+    else if (act === 'del-member') { if (confirm('تحذف ' + id + '؟ مش هيقدر يشوف البيانات تاني.')) await backend.removeMember(id); }
+    else if (act === 'reset-pass') { await backend.resetPassword(id); toast('اتبعت الرابط على الإيميل ✓'); }
     else if (act === 'google') { authErr = ''; await backend.google(); }
     else if (act === 'signout') await backend.signOut();
   } catch (err) { authErr = authMsg(err); alert(authErr); render(); }
 });
 
-async function seed() {
+async function seed(SEED) {
   if (state.companies.length) return; // منع التكرار
   const cids = await api.batchAdd(SEED.companies.map((c, i) => ['companies', { ...c, order: nextOrder() + i }]));
   const idBy = Object.fromEntries(SEED.companies.map((c, i) => [c.name, cids[i]]));
