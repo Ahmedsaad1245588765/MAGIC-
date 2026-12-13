@@ -134,7 +134,7 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offse
 .mchip{font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:3px 11px;cursor:pointer;transition:background .15s,color .15s}
 .mchip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 .reg{display:grid;grid-template-columns:minmax(300px,430px) 1fr;gap:18px;align-items:start}
-.entry{position:sticky;top:70px}
+.entry{min-width:0}
 .mchips.scroll{max-height:210px;overflow:auto;padding:2px}
 .stepper{display:flex;align-items:center;gap:6px}.stepper button{width:44px;height:44px;font-size:22px;font-weight:700;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--navy);cursor:pointer}
 .stepper button:active{background:var(--shortcut)}.stepper .in{width:64px;min-width:0;height:44px;font-size:18px;font-weight:700}
@@ -418,6 +418,7 @@ async function firebaseBackend() {
     }
     unsubs.push(fsM.onSnapshot(fsM.doc(db, 'users', uidNow, 'meta', 'settings'), (d) => { state.settings = { tolerance: DEFAULT_TOLERANCE, ...(d.data() || {}) }; markReady('settings'); }, fail));
   }
+  let adder = null; // دخول منفصل في الذاكرة بس، لإضافة المستخدمين
   return {
     get user() { return auth.currentUser; },
     onUser(cb) {
@@ -454,9 +455,7 @@ async function firebaseBackend() {
     signOut() { return authM.signOut(auth); },
     // الحساب بيتعمل من نسخة تانية من التطبيق عشان انت ما تخرجش من حسابك
     async addMember(email, pass, role) {
-      const app2 = appM.getApps().find((a) => a.name === 'adder') || appM.initializeApp(firebaseConfig, 'adder');
-      const auth2 = authM.getAuth(app2);
-      await authM.setPersistence(auth2, authM.inMemoryPersistence);
+      const auth2 = adder || (adder = authM.initializeAuth(appM.initializeApp(firebaseConfig, 'adder'), { persistence: authM.inMemoryPersistence }));
       let existed = false;
       try { await authM.createUserWithEmailAndPassword(auth2, email, pass); }
       catch (e) { if (e.code !== 'auth/email-already-in-use') throw e; existed = true; }
@@ -735,6 +734,27 @@ function todayStats() {
   return { devs, due, got, pay: state.payments.filter((p) => p.date === today()).reduce((a, p) => a + E.n(p.amount), 0) };
 }
 
+// نسب البيعة اللي بتتسجل: بتبدأ بالافتراضي، وأي تعديل بيخص البيعة دي بس
+const d4 = (x) => (E.isNum(x) ? String(+(+x).toFixed(4)) : '');
+function saleSnap(co, pr) {
+  const overrides = [...Array(E.MAX_ITEMS)].map((_, i) => ({ ...((pr.overrides || [])[i] || {}), ...(ui.rates[i] || {}) }));
+  return E.snapshot(co, { ...pr, overrides });
+}
+function ratesBlock(co, pr) {
+  if (!E.isNum(pr.companyPrice)) return '<div class="note">اكتب سعر الشركة للموديل ده في صفحة الأسعار عشان تقدر تعدّل نسبه.</div>';
+  const snap = saleSnap(co, pr);
+  const inp = (i, k, v) => `<input class="in w-qty" inputmode="decimal" autocomplete="off" data-rate="${k}" data-i="${i}" data-ui="rate" data-fk="rate:${i}:${k}" value="${d4(v)}">`;
+  const rows = E.usedItems(co).map((i) => `<tr><td><b>${esc(E.itemName(co, i))}</b></td><td>${inp(i, 'pct', snap.items[i].pct * 100)}</td><td>${inp(i, 'fixed', snap.items[i].fixed)}</td></tr>`).join('');
+  return `<div class="wrap" style="margin-bottom:6px;max-height:none"><table class="t"><thead><tr class="r1"><th>البند</th><th class="inp">% ✎</th><th class="inp">مبلغ ثابت ✎</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="tag" style="margin:0 0 12px">التعديل هنا للبيعة دي بس. امسح الخانة ترجع للافتراضي.</p>`;
+}
+function previewBlock(co, pr, qn, date) {
+  const tmp = { id: '__new', companyId: co.id, date, priceId: pr.id, qty: qn, received: [], order: Date.now() + 1e9, snap: saleSnap(co, pr) };
+  const r = E.saleCalc(tmp, co, pr, tol(), E.offerAlloc(co, [...state.sales, tmp]).get('__new'));
+  const parts = E.usedWithOffers(co).map((it) => { const x = r.items[it]; return x && x.due !== null ? `<span class="pv">${esc(E.itemName(co, it))} <b>${E.fmtShort(x.due)}</b></span>` : ''; }).join('');
+  return `<div class="preview"><div class="tag">المفروض يوصل عن البيعة دي</div><div class="pv-total">${E.fmt(r.due)}</div><div class="pvs">${parts}</div></div>`;
+}
+
 function viewRegister() {
   if (!state.companies.length) return `<h1>✍️ تسجيل</h1><div class="card empty">ضيف شركة الأول من صفحة <a href="#/companies">الشركات</a>.</div>`;
   if (!state.companies.some((c) => c.id === ui.rc)) ui.rc = state.companies[0].id;
@@ -744,13 +764,8 @@ function viewRegister() {
   const pr = prices.find((p) => p.id === ui.rp);
   const qn = Math.max(1, parseInt(arDigits(String(ui.rq)), 10) || 1), date = ui.rd || today(), q = ui.rs.trim().toLowerCase();
   const shown = prices.filter((p) => !q || p.model.toLowerCase().includes(q));
-  let preview = '';
-  if (pr) {
-    const tmp = { id: '__new', companyId: co.id, date, priceId: pr.id, qty: qn, received: [], order: Date.now() + 1e9 };
-    const r = E.saleCalc(tmp, co, pr, tol(), E.offerAlloc(co, [...state.sales, tmp]).get('__new'));
-    const parts = E.usedWithOffers(co).map((it) => { const x = r.items[it]; return x && x.due !== null ? `<span class="pv">${esc(E.itemName(co, it))} <b>${E.fmtShort(x.due)}</b></span>` : ''; }).join('');
-    preview = `<div class="preview"><div class="tag">المفروض يوصل عن البيعة دي</div><div class="pv-total">${E.fmt(r.due)}</div><div class="pvs">${parts}</div></div>`;
-  }
+  if (ui.ratesFor !== ui.rp) { ui.ratesFor = ui.rp; ui.rates = {}; }
+  const preview = pr ? previewBlock(co, pr, qn, date) : '';
   const st = todayStats(), pm = new Map(state.prices.map((p) => [p.id, p])), cm = new Map(state.companies.map((c) => [c.id, c]));
   const AM = new Map(state.companies.map((c) => [c.id, E.offerAlloc(c, state.sales)]));
   const recent = state.sales.slice().reverse().slice(0, 12).map((s) => {
@@ -779,10 +794,20 @@ function viewRegister() {
     <div class="mchips scroll">${shown.map((p) => `<button type="button" class="mchip ${p.id === ui.rp ? 'on' : ''}" data-act="reg-model" data-id="${p.id}">${esc(p.model)}</button>`).join('') || `<span class="tag">${prices.length ? 'مفيش موديل بالاسم ده.' : 'ضيف موديلات الشركة من صفحة <a href="#/prices">الأسعار</a>.'}</span>`}</div>
     <div class="inline" style="margin:14px 0"><div class="field">العدد<div class="stepper"><button type="button" data-act="reg-qty" data-d="-1">−</button><input class="in" data-ui="rq" data-fk="ui:rq" inputmode="numeric" value="${qn}"><button type="button" data-act="reg-qty" data-d="1">+</button></div></div>
       <label class="field">التاريخ<input class="in w-date" type="date" data-ui="rd" data-fk="ui:rd" value="${esc(date)}"></label></div>
-    ${preview}<button class="btn big-btn" data-act="reg-save" ${pr ? '' : 'disabled'}>✔ سجّل البيعة</button>
+    ${preview}${pr ? ratesBlock(co, pr) : ''}<button class="btn big-btn" data-act="reg-save" ${pr ? '' : 'disabled'}>✔ سجّل البيعة</button>
+    <button type="button" class="btn sec" style="width:100%;margin-top:10px" data-act="toggle-offers">🎁 ${ui.showOffers ? 'إخفاء العروض' : `العروض المؤقتة لـ ${esc(co.name)}`}</button>${ui.showOffers ? offersBlock(co) : ''}
     ${pays ? `<h2>آخر الدفعات</h2><div class="pays">${pays}</div>` : ''}</div>
   <div><h2 style="margin-top:0">آخر البيعات</h2><div class="rlist">${recent}</div></div></div>
   <button class="fab" data-act="pay-open">💰 دفعة</button>${modal}`;
+}
+
+// عدّاد العرض: كام جهاز دخل فيه من البيعات المتسجلة
+function offerStats(c, o, i) {
+  if (!E.isNum(o.amount) || !o.from || !o.to) return '<div class="note">اكتب المبلغ وتاريخ «من» و«إلى» عشان العرض يشتغل.</div>';
+  let devs = 0;
+  E.offerAlloc(c, state.sales).forEach((list) => list.forEach((a) => { if (a.oi === i) devs += a.qty; }));
+  const now = today(), when = now < o.from ? 'لسه ما بدأش' : now > o.to ? 'خلص' : 'شغال دلوقتي';
+  return `<div class="note">📊 دخل في العرض: <b>${devs}</b> جهاز = <b>${E.fmt(devs * o.amount)}</b> ج — ${when}</div>`;
 }
 
 function offersBlock(c) {
@@ -796,6 +821,7 @@ function offersBlock(c) {
     <label class="field">إلى ✎${f(i, 'to', 'date', o.to, 'w-date')}</label>
     <label class="field">حد أقصى للأجهزة ✎${f(i, 'max', 'num', o.max, 'w-qty', 'بلا حد')}</label>
     <span class="grow" style="flex:1"></span><button class="x" title="حذف العرض" data-act="del-offer" data-id="${c.id}" data-oi="${i}">✕</button></div>
+    ${offerStats(c, o, i)}
     <div class="tag" style="margin:8px 0 4px">الموديلات (من غير اختيار = كل الموديلات)</div>
     <div class="mchips">${models.map((p) => `<button type="button" class="mchip ${(o.models || []).includes(p.id) ? 'on' : ''}" data-act="offer-model" data-id="${c.id}" data-oi="${i}" data-pid="${p.id}">${esc(p.model)}</button>`).join('') || '<span class="tag">ضيف موديلات من صفحة الأسعار</span>'}</div></div>`).join('')}
   <button class="btn sec" data-act="add-offer" data-id="${c.id}">➕ عرض جديد</button>`;
@@ -935,11 +961,7 @@ function keepOldSales(col, id, path, val, doc) {
   const list = state.sales.filter((s) => (priceEdit ? s.priceId === id : s.companyId === id) && pm.has(s.priceId)
     && (s.snap || E.snapshot(cm.get(s.companyId), pm.get(s.priceId))));
   if (!list.length) return;
-  const redo = confirm(`فيه ${list.length} سطر بيع متسجل قبل التعديل ده.\n\nموافق (OK) = أعيد حسابهم بالأرقام الجديدة (لو بتصلّح غلطة).\nإلغاء (Cancel) = يفضلوا على الأرقام القديمة، والجديد للبيعات الجاية بس.`);
-  for (const s of list) {
-    if (redo && s.snap) api.update('sales', s.id, { snap: null }).catch(saveFailed);
-    else if (!redo && !s.snap) api.update('sales', s.id, { snap: E.snapshot(cm.get(s.companyId), pm.get(s.priceId)) }).catch(saveFailed);
-  }
+  for (const s of list) if (!s.snap) api.update('sales', s.id, { snap: E.snapshot(cm.get(s.companyId), pm.get(s.priceId)) }).catch(saveFailed);
 }
 
 document.addEventListener('change', async (e) => {
@@ -954,6 +976,14 @@ document.addEventListener('change', async (e) => {
   }
   if (t.dataset.member) { backend.setRole(t.dataset.member, t.value).then(() => toast('اتحفظ ✓'), saveFailed); return; }
   if (t.dataset.nav === 'track') { location.hash = '#/track/' + t.value; return; }
+  if (t.dataset.rate) {
+    const v = parse(t.dataset.rate === 'pct' ? 'pct' : 'num', t.value);
+    if (v === undefined) { alert('اكتب رقم صحيح'); t.value = t.defaultValue; return; }
+    ui.rates[t.dataset.i] = { ...ui.rates[t.dataset.i], [t.dataset.rate]: v };
+    const co = state.companies.find((c) => c.id === ui.rc), pr = state.prices.find((p) => p.id === ui.rp), box = document.querySelector('.preview');
+    if (co && pr && box) box.outerHTML = previewBlock(co, pr, Math.max(1, parseInt(arDigits(String(ui.rq)), 10) || 1), ui.rd || today());
+    return;
+  }
   if (t.dataset.ui) { ui[t.dataset.ui] = t.value; render(); return; }
   if (t.dataset.setting) { const v = parse('num', t.value); api.setSettings({ [t.dataset.setting]: v ?? E.DEFAULT_TOLERANCE }); return; }
   if (!t.classList.contains('in') || !t.dataset.col) return;
@@ -966,7 +996,8 @@ document.addEventListener('change', async (e) => {
   if (col === 'companies' && path === 'name' && !val) { alert('اسم الشركة مطلوب'); render(); return; }
   try {
     keepOldSales(col, id, path, val, doc);
-    if (col === 'sales' && path === 'priceId' && doc.snap) api.update('sales', id, { snap: null }).catch(saveFailed);
+    // اختيار موديل من التتبع بيثبّت نسبه الحالية على السطر
+    if (col === 'sales' && path === 'priceId') api.update('sales', id, { snap: E.snapshot(state.companies.find((c) => c.id === doc.companyId), state.prices.find((p) => p.id === val)) }).catch(saveFailed);
     await api.setField(col, id, path.split('.'), val); toast('اتحفظ ✓'); } catch (err) { toast('فشل الحفظ: ' + err.message, 'bad'); }
   if (deferred) schedule();
 });
@@ -1008,6 +1039,7 @@ document.addEventListener('submit', async (e) => {
 const authMsg = (err) => ({
   'auth/invalid-credential': 'الإيميل أو كلمة السر غلط', 'auth/wrong-password': 'كلمة السر غلط', 'auth/user-not-found': 'مفيش حساب بالإيميل ده',
   'auth/email-already-in-use': 'الإيميل ده مسجّل قبل كده', 'auth/weak-password': 'كلمة السر ضعيفة (6 حروف على الأقل)', 'auth/invalid-email': 'الإيميل مش صحيح',
+  'auth/network-request-failed': 'الاتصال بـ Firebase ما تمش. راجع النت، واقفل VPN أو مانع الإعلانات، وجرب تاني.',
   'auth/popup-closed-by-user': 'اتقفلت نافذة الدخول', 'auth/unauthorized-domain': 'الدومين ده مش مضاف في Firebase ← Authentication ← Settings ← Authorized domains',
   'auth/operation-not-allowed': 'طريقة الدخول دي مش مفعّلة في Firebase ← Authentication ← Sign-in method',
 }[err.code] || err.message);
@@ -1034,13 +1066,15 @@ document.addEventListener('click', async (e) => {
     else if (act === 'reg-co') { ui.rc = id; ui.rp = null; ui.rs = ''; render(); }
     else if (act === 'reg-model') { ui.rp = id; render(); }
     else if (act === 'reg-qty') { ui.rq = Math.max(1, (parseInt(arDigits(String(ui.rq)), 10) || 1) + +b.dataset.d); render(); }
+    else if (act === 'toggle-offers') { ui.showOffers = !ui.showOffers; render(); }
     else if (act === 'pay-open') { ui.payOpen = true; render(); }
     else if (act === 'pay-close') { ui.payOpen = false; render(); }
     else if (act === 'reg-save') {
       const qty = Math.max(1, parseInt(arDigits(String(ui.rq)), 10) || 1);
       if (!ui.rc || !ui.rp) { toast('اختار الشركة والموديل الأول', 'bad'); return; }
-      const sale = { companyId: ui.rc, date: ui.rd || today(), priceId: ui.rp, qty, received: [], order: nextOrder() };
-      ui.rp = null; ui.rq = 1; document.activeElement?.blur();
+      const co = state.companies.find((c) => c.id === ui.rc), pr = state.prices.find((p) => p.id === ui.rp);
+      const sale = { snap: saleSnap(co, pr), companyId: ui.rc, date: ui.rd || today(), priceId: ui.rp, qty, received: [], order: nextOrder() };
+      ui.rp = null; ui.ratesFor = null; ui.rates = {}; ui.rq = 1; document.activeElement?.blur();
       api.add('sales', sale).catch((err) => alert('البيعة ما اتحفظتش: ' + err.message));
       toast('اتسجلت البيعة ✓'); render();
     }
