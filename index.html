@@ -129,6 +129,10 @@ table.t tbody tr:hover td{background:rgba(47,109,181,.09)}
 a:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 @media (max-width:640px){nav.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}nav.tabs a{white-space:nowrap}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.offer{background:var(--card);border:1px dashed var(--orange);border-radius:12px;padding:12px;margin-bottom:10px}
+.mchips{display:flex;gap:6px;flex-wrap:wrap}
+.mchip{font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:3px 11px;cursor:pointer;transition:background .15s,color .15s}
+.mchip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 </style>
 </head>
 <body>
@@ -153,6 +157,7 @@ const Engine = (() => {
 // محرك الحسابات — نفس معادلات الشيت بالظبط (بدون أي اعتماد على المتصفح، بيتختبر بـ node)
 const MAX_ITEMS = 8;
 const DEFAULT_TOLERANCE = 10;
+const MAX_OFFERS = 4; // العروض المؤقتة بتاخد خانات 8..11 في مصفوفة received
 
 const isNum = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(+v);
 const n = (v) => (isNum(v) ? +v : 0); // زي N() في إكسل
@@ -169,7 +174,21 @@ const fmt = (x, d = 2) =>
 const fmtShort = (x) =>
   Number(x).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
-const itemName = (company, i) => ((company?.items || [])[i]?.name || '').trim();
+const itemName = (company, i) => i >= MAX_ITEMS ? '🎁 ' + (company?.offers?.[i - MAX_ITEMS]?.name || 'عرض') : ((company?.items || [])[i]?.name || '').trim();
+const offerOk = (o) => !!(o && isNum(o.amount) && o.from && o.to);
+const usedWithOffers = (company) => [...usedItems(company), ...(company?.offers || []).slice(0, MAX_OFFERS).map((o, k) => (offerOk(o) ? MAX_ITEMS + k : -1)).filter((i) => i >= 0)];
+// توزيع أجهزة كل عرض: الأجهزة المباعة جوه الفترة بترتيب التاريخ لحد الحد الأقصى
+function offerAlloc(company, sales) {
+  const out = new Map();
+  (company?.offers || []).slice(0, MAX_OFFERS).forEach((o, oi) => {
+    if (!offerOk(o)) return;
+    let left = isNum(o.max) && +o.max > 0 ? +o.max : Infinity;
+    const list = (sales || []).filter((s) => s.companyId === company.id && s.date >= o.from && s.date <= o.to && isNum(s.qty) && +s.qty > 0 && (!(o.models || []).length || o.models.includes(s.priceId)))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.order ?? 0) - (b.order ?? 0)));
+    for (const s of list) { const q = Math.min(+s.qty, left); if (q <= 0) break; left -= q; if (!out.has(s.id)) out.set(s.id, []); out.get(s.id).push({ oi, qty: q }); }
+  });
+  return out;
+}
 const usedItems = (company) => [...Array(MAX_ITEMS).keys()].filter((i) => itemName(company, i) !== '');
 
 // نسبة/ثابت/ضريبة البند i لجهاز معيّن: لو الجهاز ليه رقم خاص بيمشي، غير كده بيتجاب من الشركة
@@ -216,11 +235,11 @@ function itemStatus(due, received, tol) {
 }
 
 // سطر بيع كامل (شيت التتبع)
-function saleCalc(sale, company, price, tol = DEFAULT_TOLERANCE) {
+function saleCalc(sale, company, price, tol = DEFAULT_TOLERANCE, alloc = []) {
   const blank = () => ({ used: false, due: null, status: { kind: '', text: '' } });
-  const out = { status: '', statusKind: '', items: [...Array(MAX_ITEMS)].map(blank), due: null, got: null, left: null };
+  const out = { status: '', statusKind: '', items: [...Array(MAX_ITEMS + MAX_OFFERS)].map(blank), due: null, got: null, left: null };
   if (!sale?.priceId) return out; // سطر فاضي
-  const used = usedItems(company);
+  const used = usedWithOffers(company);
   if (!price) {
     out.status = '⚠ الموديل ده مش في أسعار ' + (company?.name || '');
     out.statusKind = 'bad';
@@ -231,11 +250,15 @@ function saleCalc(sale, company, price, tol = DEFAULT_TOLERANCE) {
   const hasQty = isNum(qty) && +qty > 0;
   let dueSum = 0, gotSum = 0;
   const wait = [], bad = [];
-  for (let i = 0; i < MAX_ITEMS; i++) {
+  for (let i = 0; i < MAX_ITEMS + MAX_OFFERS; i++) {
     if (!used.includes(i)) { out.items.push({ used: false, due: null, status: { kind: '', text: '' } }); continue; }
     if (!hasQty) { out.items.push({ used: true, due: null, status: { kind: '', text: '' } }); continue; }
-    const p = itemParams(company, price, i);
-    const due = round2(+qty * (+price.companyPrice * p.pct + p.fixed) * (1 - p.tax));
+    let due;
+    if (i >= MAX_ITEMS) {
+      const a = (alloc || []).find((z) => z.oi === i - MAX_ITEMS);
+      if (!a) { out.items.push({ used: true, due: null, status: { kind: '', text: '' } }); continue; }
+      due = round2(a.qty * +company.offers[a.oi].amount);
+    } else { const p = itemParams(company, price, i); due = round2(+qty * (+price.companyPrice * p.pct + p.fixed) * (1 - p.tax)); }
     const rec = (sale.received || [])[i];
     const st = itemStatus(due, rec, tol);
     dueSum += due;
@@ -258,10 +281,11 @@ function saleCalc(sale, company, price, tol = DEFAULT_TOLERANCE) {
 // الملخص لشركة واحدة (شيت ملخص)
 function companySummary(company, sales, prices, payments, tol = DEFAULT_TOLERANCE) {
   const priceById = new Map(prices.map((p) => [p.id, p]));
+  const A = offerAlloc(company, sales);
   let B = 0, E = 0, G = 0, H = 0;
   for (const s of sales) {
     if (s.companyId !== company.id) continue;
-    const c = saleCalc(s, company, priceById.get(s.priceId), tol);
+    const c = saleCalc(s, company, priceById.get(s.priceId), tol, A.get(s.id));
     B += n(c.due); E += n(c.got);
     if (c.status.startsWith('⏳')) G++;
     if (c.status.startsWith('⚠')) H++;
@@ -276,7 +300,7 @@ function companySummary(company, sales, prices, payments, tol = DEFAULT_TOLERANC
   return { id: company.id, name: company.name, due: B, paid: C, left: D, distributed: E, undistributed: C - E, wait: G, bad: H, kind, text };
 }
 
-return { MAX_ITEMS, DEFAULT_TOLERANCE, isNum, n, round2, fmt, fmtShort, itemName, usedItems, itemParams, defaultShowcase, priceCalc, itemStatus, saleCalc, companySummary };
+return { MAX_ITEMS, MAX_OFFERS, offerAlloc, usedWithOffers, DEFAULT_TOLERANCE, isNum, n, round2, fmt, fmtShort, itemName, usedItems, itemParams, defaultShowcase, priceCalc, itemStatus, saleCalc, companySummary };
 })();
 
 const Seed = (() => {
@@ -2071,8 +2095,9 @@ function viewTrack(cid) {
   if (!company) return viewTrackPicker();
   const prices = state.prices.filter((p) => p.companyId === cid);
   const pmap = new Map(state.prices.map((p) => [p.id, p]));
-  const used = E.usedItems(company);
-  const all = state.sales.filter((s) => s.companyId === cid).map((s, i) => ({ s, i, c: E.saleCalc(s, company, pmap.get(s.priceId), tol()) }));
+  const used = E.usedWithOffers(company);
+  const A = E.offerAlloc(company, state.sales);
+  const all = state.sales.filter((s) => s.companyId === cid).map((s, i) => ({ s, i, c: E.saleCalc(s, company, pmap.get(s.priceId), tol(), A.get(s.id)) }));
   const tot = { due: 0, got: 0, left: 0 };
   const late = used.map(() => 0);
   all.forEach(({ c }) => {
@@ -2160,6 +2185,22 @@ function viewPrices() {
   <div class="note">إجمالي المستحقات = مجموع (سعر الشركة × النسبة + الثابت) × (1 − الضريبة) لكل بند. صافي التكلفة = سعر الشركة − المستحقات. سعر الفاترينه = صافي التكلفة + الزيادة. الربح = سعر البيع − صافي التكلفة.</div>`;
 }
 
+function offersBlock(c) {
+  const models = state.prices.filter((p) => p.companyId === c.id);
+  const f = (i, path, type, v, cls, ph) => fld({ col: 'companies', id: c.id, path: `offers.${i}.${path}`, type, value: v, cls, ph });
+  return `<h3 style="margin:18px 0 8px">🎁 عروض مؤقتة (كوميشن لفترة محددة)</h3>
+  ${(c.offers || []).slice(0, E.MAX_OFFERS).map((o, i) => `<div class="offer"><div class="inline">
+    <label class="field">اسم العرض ✎${f(i, 'name', 'text', o.name, 'w-name')}</label>
+    <label class="field">المبلغ لكل جهاز ✎${f(i, 'amount', 'num', o.amount, 'w-qty')}</label>
+    <label class="field">من ✎${f(i, 'from', 'date', o.from, 'w-date')}</label>
+    <label class="field">إلى ✎${f(i, 'to', 'date', o.to, 'w-date')}</label>
+    <label class="field">حد أقصى للأجهزة ✎${f(i, 'max', 'num', o.max, 'w-qty', 'بلا حد')}</label>
+    <span class="grow" style="flex:1"></span><button class="x" title="حذف العرض" data-act="del-offer" data-id="${c.id}" data-oi="${i}">✕</button></div>
+    <div class="tag" style="margin:8px 0 4px">الموديلات (من غير اختيار = كل الموديلات)</div>
+    <div class="mchips">${models.map((p) => `<button type="button" class="mchip ${(o.models || []).includes(p.id) ? 'on' : ''}" data-act="offer-model" data-id="${c.id}" data-oi="${i}" data-pid="${p.id}">${esc(p.model)}</button>`).join('') || '<span class="tag">ضيف موديلات من صفحة الأسعار</span>'}</div></div>`).join('')}
+  <button class="btn sec" data-act="add-offer" data-id="${c.id}">➕ عرض جديد</button>`;
+}
+
 function viewCompanies() {
   const card = (c) => `<div class="card co"><div class="inline">
       <label class="field">الشركة ✎${fld({ col: 'companies', id: c.id, path: 'name', value: c.name, cls: 'w-name' })}</label>
@@ -2172,7 +2213,7 @@ function viewCompanies() {
       <td>${fld({ col: 'companies', id: c.id, path: `items.${i}.pct`, type: 'pct', value: it.pct, cls: 'w-qty' })}</td>
       <td>${fld({ col: 'companies', id: c.id, path: `items.${i}.fixed`, type: 'num', value: it.fixed, cls: 'w-qty' })}</td>
       <td>${fld({ col: 'companies', id: c.id, path: `items.${i}.tax`, type: 'pct', value: it.tax, cls: 'w-qty' })}</td></tr>`; }).join('')}
-    </tbody></table></div></div>`;
+    </tbody></table></div>${offersBlock(c)}</div>`;
   return `<h1>🏢 الشركات — بنود الفلوس لكل شركة والنسب الافتراضية</h1>
   <p class="sub">كل شركة ليها لحد 8 بنود. النسب هنا افتراضية لكل أجهزة الشركة، وتقدر تغيرها لجهاز معيّن من صفحة الأسعار. النسب بتتكتب كنسبة مئوية (مثلاً 0.6 يعني 0.6%).</p>
   <div class="toolbar"><button class="btn" data-act="add-company">➕ شركة جديدة</button></div>
@@ -2336,6 +2377,21 @@ document.addEventListener('click', async (e) => {
         await api.remove('prices', ps.map((x) => x.id)); await api.remove('sales', ss.map((x) => x.id)); await api.remove('payments', pay.map((x) => x.id)); await api.remove('companies', id);
       }
     } else if (act === 'del-payment') { if (confirm('تحذف الدفعة دي؟')) await api.remove('payments', id); }
+    else if (act === 'add-offer') {
+      const c = state.companies.find((x) => x.id === id);
+      if ((c.offers || []).length >= E.MAX_OFFERS) toast('أقصى عدد عروض ' + E.MAX_OFFERS, 'bad');
+      else await api.update('companies', id, { offers: [...(c.offers || []), { name: 'عرض جديد', amount: null, from: '', to: '', max: null, models: [] }] });
+    } else if (act === 'del-offer') {
+      const c = state.companies.find((x) => x.id === id), oi = +b.dataset.oi;
+      if (confirm('تحذف العرض ده؟')) {
+        await api.update('companies', id, { offers: c.offers.filter((_, k) => k !== oi) });
+        for (const sl of state.sales.filter((x) => x.companyId === id)) { const r = [...(sl.received || [])]; if (r.length > E.MAX_ITEMS + oi) { r.splice(E.MAX_ITEMS + oi, 1); await api.update('sales', sl.id, { received: r }); } }
+      }
+    } else if (act === 'offer-model') {
+      const o = state.companies.find((x) => x.id === id).offers[+b.dataset.oi], m = new Set(o.models || []);
+      m.has(b.dataset.pid) ? m.delete(b.dataset.pid) : m.add(b.dataset.pid);
+      await api.setField('companies', id, ['offers', b.dataset.oi, 'models'], [...m]);
+    }
     else if (act === 'fill') { await api.setField('sales', b.dataset.sid, ['received', b.dataset.i], +b.dataset.due); toast('اتسجل إنه وصل ✓'); }
     else if (act === 'seed') { b.disabled = true; await seed(); toast('اتحملت بيانات OPPO وVIVO'); }
     else if (act === 'google') { authErr = ''; await backend.google(); }
