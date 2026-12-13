@@ -681,6 +681,7 @@ function viewTrack(cid) {
       ${[['all', 'كل السطور'], ['wait', '⏳ فيها لسه'], ['bad', '⚠ فيها ناقص/غلط'], ['ok', '✔ كله وصل']].map(([v, l]) => `<option value="${v}" ${ui.st === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <span class="tag">${rows.length} من ${all.length} سطر</span>
   </div>
+  ${(company.offers || []).slice(0, E.MAX_OFFERS).map((o, i) => (E.isNum(o.amount) && o.from && o.to ? offerStats(company, o, i) : '')).join('')}
   ${!prices.length ? `<div class="note">مفيش موديلات للشركة دي. ضيفها من صفحة <a href="#/prices">الأسعار</a> الأول.</div>` : ''}
   ${!used.length ? `<div class="note">الشركة دي مفيهاش بنود. ضيف بنودها من صفحة <a href="#/companies">الشركات</a>.</div>` : ''}
   <div class="wrap"><table class="t">
@@ -807,7 +808,8 @@ function offerStats(c, o, i) {
   let devs = 0;
   E.offerAlloc(c, state.sales).forEach((list) => list.forEach((a) => { if (a.oi === i) devs += a.qty; }));
   const now = today(), when = now < o.from ? 'لسه ما بدأش' : now > o.to ? 'خلص' : 'شغال دلوقتي';
-  return `<div class="note">📊 دخل في العرض: <b>${devs}</b> جهاز = <b>${E.fmt(devs * o.amount)}</b> ج — ${when}</div>`;
+  const names = (o.models || []).map((id) => state.prices.find((p) => p.id === id)?.model).filter(Boolean);
+  return `<div class="note">📊 <b>${esc(o.name || 'عرض')}</b> (${esc(names.join('، ') || 'كل الموديلات')}، من ${esc(o.from)} لـ ${esc(o.to)}) — دخل في العرض: <b>${devs}</b> جهاز = <b>${E.fmt(devs * o.amount)}</b> ج — ${when}</div>`;
 }
 
 function offersBlock(c) {
