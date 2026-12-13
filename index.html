@@ -133,6 +133,24 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offse
 .mchips{display:flex;gap:6px;flex-wrap:wrap}
 .mchip{font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:3px 11px;cursor:pointer;transition:background .15s,color .15s}
 .mchip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.reg{display:grid;grid-template-columns:minmax(300px,430px) 1fr;gap:18px;align-items:start}
+.entry{position:sticky;top:70px}
+.mchips.scroll{max-height:210px;overflow:auto;padding:2px}
+.stepper{display:flex;align-items:center;gap:6px}.stepper button{width:44px;height:44px;font-size:22px;font-weight:700;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--navy);cursor:pointer}
+.stepper button:active{background:var(--shortcut)}.stepper .in{width:64px;min-width:0;height:44px;font-size:18px;font-weight:700}
+.preview{background:var(--card);border-radius:12px;padding:10px 14px;margin-bottom:12px;border-inline-start:4px solid var(--blue)}
+.pv-total{font-size:24px;font-weight:700;color:var(--navy);font-variant-numeric:tabular-nums}
+.pvs{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.pv{font-size:12.5px;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:2px 8px}
+.big-btn{width:100%;padding:13px;font-size:16px}.btn:disabled{opacity:.45;cursor:not-allowed}
+.rlist{display:grid;gap:10px}.rcard{background:var(--panel);border:1px solid var(--line);border-inline-start:5px solid var(--line);border-radius:12px;padding:12px 14px}
+.rcard.ok{border-inline-start-color:#3fa970}.rcard.wait{border-inline-start-color:#d9a400}.rcard.bad{border-inline-start-color:#d8442f}
+.rtop{display:flex;gap:12px;align-items:flex-start}.rtop>div:first-child{flex:1;display:flex;flex-wrap:wrap;gap:2px 12px}.rtop b{flex-basis:100%;font-size:16px}.rtop small{color:var(--muted)}
+.rqty{font-size:22px;font-weight:700;color:var(--navy)}.rchips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.rfoot{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.prow{display:flex;gap:10px;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}.prow small{color:var(--muted)}
+.fab{position:fixed;bottom:20px;left:20px;z-index:30;background:var(--orange);color:#fff;border:0;border-radius:999px;padding:13px 22px;font:inherit;font-weight:700;font-size:16px;box-shadow:0 8px 24px rgba(0,0,0,.3);cursor:pointer}
+.ov{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}.ov-bg{position:absolute;inset:0;background:rgba(10,16,26,.55)}
+.modal{position:relative;width:100%;max-width:400px;display:flex;flex-direction:column;gap:10px}
+@media (max-width:820px){.reg{grid-template-columns:1fr}.entry{position:static}}
 </style>
 </head>
 <body>
@@ -1996,6 +2014,7 @@ function enhance(key) { // لحظة واحدة: الأرقام الكبيرة ب
   });
 }
 document.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { const q = document.querySelector('[data-ui=q]'); if (q) { e.preventDefault(); q.focus(); } } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.payOpen) { ui.payOpen = false; render(); } });
 const ALLOW_SIGNUP = false; // اقفل التسجيل بالإيميل. الحماية الحقيقية في قواعد Firestore (شوف allowlist)
 const today = () => new Date().toISOString().slice(0, 10);
 const tol = () => (E.isNum(state.settings.tolerance) ? +state.settings.tolerance : E.DEFAULT_TOLERANCE);
@@ -2003,7 +2022,7 @@ const CYCLES = ['شهري', 'كل كوارتر', 'على كل جهاز', 'موا
 const kindCls = { ok: 's-ok', done: 's-ok', wait: 's-wait', bad: 's-bad', short: 's-bad', over: 's-bad' };
 
 let user = null, backend = null, authErr = '', initErr = '';
-const ui = { q: '', st: 'all', priceCo: null };
+const ui = { q: '', st: 'all', priceCo: null, rc: null, rp: null, rq: 1, rd: '', rs: '', payOpen: false };
 
 /* ---------- أدوات ---------- */
 const arDigits = (s) => s.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[٫]/g, '.').replace(/[٬,،]/g, '');
@@ -2052,7 +2071,8 @@ function viewHome() {
   </div>
   <h2>اختصارات</h2>
   <div class="grid-cards">
-    <a class="shortcut" href="#/payments">💰 تسجيل دفعة من شركة</a>
+    <a class="shortcut" href="#/register">✍️ تسجيل بيعة أو دفعة</a>
+    <a class="shortcut" href="#/payments">💰 سجل الدفعات</a>
     <a class="shortcut" href="#/summary">📊 ملخص كل الشركات</a>
     <a class="shortcut" href="#/prices">🏷️ الأسعار والنسب</a>
     <a class="shortcut" href="#/companies">🏢 الشركات والبنود</a>
@@ -2185,6 +2205,65 @@ function viewPrices() {
   <div class="note">إجمالي المستحقات = مجموع (سعر الشركة × النسبة + الثابت) × (1 − الضريبة) لكل بند. صافي التكلفة = سعر الشركة − المستحقات. سعر الفاترينه = صافي التكلفة + الزيادة. الربح = سعر البيع − صافي التكلفة.</div>`;
 }
 
+function todayStats() {
+  let devs = 0, due = 0, got = 0; const pm = new Map(state.prices.map((p) => [p.id, p]));
+  for (const c of state.companies) {
+    const A = E.offerAlloc(c, state.sales);
+    for (const s of state.sales) { if (s.companyId !== c.id || s.date !== today()) continue; const r = E.saleCalc(s, c, pm.get(s.priceId), tol(), A.get(s.id)); devs += E.n(s.qty); due += E.n(r.due); got += E.n(r.got); }
+  }
+  return { devs, due, got, pay: state.payments.filter((p) => p.date === today()).reduce((a, p) => a + E.n(p.amount), 0) };
+}
+
+function viewRegister() {
+  if (!state.companies.length) return `<h1>✍️ تسجيل</h1><div class="card empty">ضيف شركة الأول من صفحة <a href="#/companies">الشركات</a>.</div>`;
+  if (!state.companies.some((c) => c.id === ui.rc)) ui.rc = state.companies[0].id;
+  const co = state.companies.find((c) => c.id === ui.rc);
+  const prices = state.prices.filter((p) => p.companyId === co.id);
+  if (!prices.some((p) => p.id === ui.rp)) ui.rp = null;
+  const pr = prices.find((p) => p.id === ui.rp);
+  const qn = Math.max(1, parseInt(arDigits(String(ui.rq)), 10) || 1), date = ui.rd || today(), q = ui.rs.trim().toLowerCase();
+  const shown = prices.filter((p) => !q || p.model.toLowerCase().includes(q));
+  let preview = '';
+  if (pr) {
+    const tmp = { id: '__new', companyId: co.id, date, priceId: pr.id, qty: qn, received: [], order: Date.now() + 1e9 };
+    const r = E.saleCalc(tmp, co, pr, tol(), E.offerAlloc(co, [...state.sales, tmp]).get('__new'));
+    const parts = E.usedWithOffers(co).map((it) => { const x = r.items[it]; return x && x.due !== null ? `<span class="pv">${esc(E.itemName(co, it))} <b>${E.fmtShort(x.due)}</b></span>` : ''; }).join('');
+    preview = `<div class="preview"><div class="tag">المفروض يوصل عن البيعة دي</div><div class="pv-total">${E.fmt(r.due)}</div><div class="pvs">${parts}</div></div>`;
+  }
+  const st = todayStats(), pm = new Map(state.prices.map((p) => [p.id, p])), cm = new Map(state.companies.map((c) => [c.id, c]));
+  const AM = new Map(state.companies.map((c) => [c.id, E.offerAlloc(c, state.sales)]));
+  const recent = state.sales.slice().reverse().slice(0, 12).map((s) => {
+    const c = cm.get(s.companyId); if (!c) return '';
+    const m = pm.get(s.priceId), r = E.saleCalc(s, c, m, tol(), AM.get(c.id).get(s.id));
+    const chips = E.usedWithOffers(c).map((it) => { const x = r.items[it]; if (!x || x.due === null) return ''; const nm = esc(E.itemName(c, it));
+      return x.status.kind === 'wait' ? `<button class="chip s-wait fill" data-act="fill" data-sid="${s.id}" data-i="${it}" data-due="${x.due}">${nm} ${E.fmtShort(x.due)} — وصل؟</button>`
+        : `<span class="chip ${kindCls[x.status.kind] || ''}">${nm} ${x.status.kind === 'done' ? '✓' : esc(x.status.text)}</span>`; }).join('');
+    return `<div class="rcard ${r.statusKind}"><div class="rtop"><div><b>${esc(m?.model || 'موديل محذوف')}</b><small>${esc(c.name)}</small><small>${esc(s.date || '')}</small></div>
+      <div class="rqty">×${esc(s.qty ?? '')}</div><button class="x" title="حذف" data-act="del-sale" data-id="${s.id}">✕</button></div>
+      <div class="rchips">${chips}</div><div class="rfoot">${chip(r.statusKind, r.status)}<span class="tag">المفروض ${E.fmt(r.due)}</span></div></div>`;
+  }).join('') || '<div class="card empty">لسه مفيش بيعات. سجّل أول بيعة من الشمال.</div>';
+  const pays = state.payments.slice().reverse().slice(0, 5).map((p) => `<div class="prow"><b>${esc(coName(p.companyId))}</b><span>${E.fmt(p.amount)}</span><small>${esc(p.date || '')}</small></div>`).join('');
+  const modal = !ui.payOpen ? '' : `<div class="ov"><div class="ov-bg" data-act="pay-close"></div>
+    <form class="modal card" data-form="payment"><h2 style="margin-top:0">💰 تسجيل دفعة من شركة</h2>
+      <label class="field">الشركة<select class="in" name="companyId">${state.companies.map((c) => `<option value="${c.id}" ${c.id === co.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="field">المبلغ<input class="in" name="amount" inputmode="decimal" autocomplete="off" autofocus></label>
+      <label class="field">التاريخ<input class="in" type="date" name="date" value="${today()}"></label>
+      <label class="field">ملاحظات<input class="in" name="notes" style="text-align:start" autocomplete="off"></label>
+      <div class="inline" style="margin-top:12px"><button class="btn" type="submit">تسجيل الدفعة</button><button class="btn sec" type="button" data-act="pay-close">إلغاء</button></div></form></div>`;
+  return `<h1>✍️ تسجيل</h1><p class="sub">سجّل بيعة، علّم اللي وصل، أو سجّل دفعة، من غير جداول.</p>
+  <div class="grid-cards" style="margin-bottom:16px">${bigCard('أجهزة اتباعت النهاردة', st.devs)}${bigCard('المفروض عنها', E.fmt(st.due))}${bigCard('اللي وصل عنها', E.fmt(st.got))}${bigCard('دفعات النهاردة', E.fmt(st.pay))}</div>
+  <div class="reg"><div class="card entry"><h2 style="margin-top:0">بيعة جديدة</h2>
+    <div class="tag">الشركة</div><div class="mchips" style="margin:6px 0 14px">${state.companies.map((c) => `<button type="button" class="mchip ${c.id === co.id ? 'on' : ''}" data-act="reg-co" data-id="${c.id}">${esc(c.name)}</button>`).join('')}</div>
+    <div class="tag">الموديل</div><input class="in" style="text-align:start;margin:6px 0" data-ui="rs" data-fk="ui:rs" placeholder="🔍 دوّر على موديل" value="${esc(ui.rs)}" autocomplete="off">
+    <div class="mchips scroll">${shown.map((p) => `<button type="button" class="mchip ${p.id === ui.rp ? 'on' : ''}" data-act="reg-model" data-id="${p.id}">${esc(p.model)}</button>`).join('') || `<span class="tag">${prices.length ? 'مفيش موديل بالاسم ده.' : 'ضيف موديلات الشركة من صفحة <a href="#/prices">الأسعار</a>.'}</span>`}</div>
+    <div class="inline" style="margin:14px 0"><div class="field">العدد<div class="stepper"><button type="button" data-act="reg-qty" data-d="-1">−</button><input class="in" data-ui="rq" data-fk="ui:rq" inputmode="numeric" value="${qn}"><button type="button" data-act="reg-qty" data-d="1">+</button></div></div>
+      <label class="field">التاريخ<input class="in w-date" type="date" data-ui="rd" data-fk="ui:rd" value="${esc(date)}"></label></div>
+    ${preview}<button class="btn big-btn" data-act="reg-save" ${pr ? '' : 'disabled'}>✔ سجّل البيعة</button>
+    ${pays ? `<h2>آخر الدفعات</h2><div class="pays">${pays}</div>` : ''}</div>
+  <div><h2 style="margin-top:0">آخر البيعات</h2><div class="rlist">${recent}</div></div></div>
+  <button class="fab" data-act="pay-open">💰 دفعة</button>${modal}`;
+}
+
 function offersBlock(c) {
   const models = state.prices.filter((p) => p.companyId === c.id);
   const f = (i, path, type, v, cls, ph) => fld({ col: 'companies', id: c.id, path: `offers.${i}.${path}`, type, value: v, cls, ph });
@@ -2272,7 +2351,7 @@ function viewLogin() {
 }
 
 /* ---------- الراوتر والرسم ---------- */
-const NAV = [['home', '🏠 الرئيسية'], ['track', '📦 التتبع'], ['summary', '📊 الملخص'], ['payments', '💰 الدفعات'], ['prices', '🏷️ الأسعار'], ['companies', '🏢 الشركات'], ['help', '📖 الدليل']];
+const NAV = [['home', '🏠 الرئيسية'], ['register', '✍️ تسجيل'], ['track', '📦 التتبع'], ['summary', '📊 الملخص'], ['payments', '💰 الدفعات'], ['prices', '🏷️ الأسعار'], ['companies', '🏢 الشركات'], ['help', '📖 الدليل']];
 const route = () => { const [, p = 'home', id] = location.hash.replace(/^#\/?/, '#/').split('/'); return { p: p || 'home', id }; };
 
 function layout(inner, p) {
@@ -2296,7 +2375,7 @@ function render() {
   const { p, id } = route();
   let inner;
   if (!state.ready) inner = '<p class="loading">جاري تحميل البيانات…</p>';
-  else inner = { home: viewHome, summary: viewSummary, payments: viewPayments, prices: viewPrices, companies: viewCompanies, help: viewHelp, track: () => (id ? viewTrack(id) : viewTrackPicker()) }[p]?.() ?? viewHome();
+  else inner = { home: viewHome, register: viewRegister, summary: viewSummary, payments: viewPayments, prices: viewPrices, companies: viewCompanies, help: viewHelp, track: () => (id ? viewTrack(id) : viewTrackPicker()) }[p]?.() ?? viewHome();
   $app.innerHTML = layout(inner, NAV.some(([k]) => k === p) ? p : 'home');
   if (state.ready) enhance(p + (id || ''));
   const w2 = document.querySelector('.wrap'); if (w2) { w2.scrollLeft = wl; w2.scrollTop = wt; }
@@ -2333,7 +2412,7 @@ document.addEventListener('change', async (e) => {
   if (deferred) schedule();
 });
 
-document.addEventListener('input', (e) => { if (e.target.dataset?.ui === 'q') { ui.q = e.target.value; schedule(); } });
+document.addEventListener('input', (e) => { const k = e.target.dataset?.ui; if (k === 'q' || k === 'rs') { ui[k] = e.target.value; schedule(); } });
 
 document.addEventListener('submit', async (e) => {
   const f = e.target; const kind = f.dataset.form; if (!kind) return;
@@ -2343,6 +2422,7 @@ document.addEventListener('submit', async (e) => {
     const amount = parse('num', String(fd.get('amount') || ''));
     if (!amount) { alert('اكتب مبلغ صحيح'); return; }
     await api.add('payments', { date: fd.get('date') || today(), companyId: fd.get('companyId'), amount, notes: String(fd.get('notes') || '').trim(), order: nextOrder() });
+    ui.payOpen = false; toast('اتسجلت الدفعة ✓'); render();
   }
   if (kind === 'login') {
     authErr = ''; render();
@@ -2377,6 +2457,17 @@ document.addEventListener('click', async (e) => {
         await api.remove('prices', ps.map((x) => x.id)); await api.remove('sales', ss.map((x) => x.id)); await api.remove('payments', pay.map((x) => x.id)); await api.remove('companies', id);
       }
     } else if (act === 'del-payment') { if (confirm('تحذف الدفعة دي؟')) await api.remove('payments', id); }
+    else if (act === 'reg-co') { ui.rc = id; ui.rp = null; ui.rs = ''; render(); }
+    else if (act === 'reg-model') { ui.rp = id; render(); }
+    else if (act === 'reg-qty') { ui.rq = Math.max(1, (parseInt(arDigits(String(ui.rq)), 10) || 1) + +b.dataset.d); render(); }
+    else if (act === 'pay-open') { ui.payOpen = true; render(); }
+    else if (act === 'pay-close') { ui.payOpen = false; render(); }
+    else if (act === 'reg-save') {
+      const qty = Math.max(1, parseInt(arDigits(String(ui.rq)), 10) || 1);
+      if (!ui.rc || !ui.rp) { toast('اختار الشركة والموديل الأول', 'bad'); return; }
+      await api.add('sales', { companyId: ui.rc, date: ui.rd || today(), priceId: ui.rp, qty, received: [], order: nextOrder() });
+      toast('اتسجلت البيعة ✓'); ui.rp = null; ui.rq = 1; render();
+    }
     else if (act === 'add-offer') {
       const c = state.companies.find((x) => x.id === id);
       if ((c.offers || []).length >= E.MAX_OFFERS) toast('أقصى عدد عروض ' + E.MAX_OFFERS, 'bad');
