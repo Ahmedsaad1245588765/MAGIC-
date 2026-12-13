@@ -104,7 +104,7 @@ td.statuscell{min-width:220px;max-width:300px;text-align:start;white-space:norma
 .tag{font-size:12px;color:var(--muted)}
 .note{background:var(--card);border-inline-start:4px solid var(--orange);padding:10px 14px;border-radius:8px;margin:10px 0;font-size:14px}
 @media (max-width:640px){main{padding:12px 10px 50px}.brand{font-size:16px}h1{font-size:20px}}
-@media print{header.top,.toolbar,.x,.btn{display:none!important}.wrap{max-height:none}}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}header.top,.toolbar,.x,.btn{display:none!important}.wrap{max-height:none}}
 
 header.top{box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 6px 20px rgba(15,23,34,.22)}
 nav.tabs a{transition:background .15s,color .15s}
@@ -519,7 +519,7 @@ function lockView() {
   $app.querySelectorAll('[data-import]').forEach((el) => el.closest('label').remove());
   $app.querySelectorAll('main [data-act]').forEach((el) => {
     const a = el.dataset.act;
-    if (a === 'price-co') return;
+    if (a === 'price-co' || a === 'print' || a === 'csv') return;
     if (a === 'fill') { el.textContent = el.textContent.replace(/\s*[·—]\s*وصل؟/, ''); el.disabled = true; }
     else if (a === 'offer-model') el.disabled = true;
     else el.remove();
@@ -623,6 +623,67 @@ function viewSummary() {
   <div class="inline" style="margin-bottom:14px"><label class="field">سماحية الفرق (جنيه)<input class="in" data-setting="tolerance" value="${esc(tol())}" inputmode="decimal"></label>
   <span class="tag">أي فرق أقل من كده بيتعتبر «تم».</span></div>
   ${summaryTable(summaries(), true)}`;
+}
+
+// التقرير الشهري: بيعات الشهر (بتاريخ البيع) بند بند، ودفعات نفس الشهر
+function monthData() {
+  const month = ui.month || today().slice(0, 7);
+  const pm = new Map(state.prices.map((p) => [p.id, p]));
+  const companies = state.companies.map((c) => {
+    const A = E.offerAlloc(c, state.sales), items = new Map(), missing = [];
+    let devs = 0;
+    state.sales.filter((x) => x.companyId === c.id && x.priceId && (x.date || '').startsWith(month))
+      .sort((a, b) => a.date.localeCompare(b.date)).forEach((x) => {
+        const r = E.saleCalc(x, c, pm.get(x.priceId), tol(), A.get(x.id));
+        devs += E.n(x.qty);
+        E.usedWithOffers(c).forEach((i) => {
+          const it = r.items[i]; if (!it || it.due === null) return;
+          const got = E.n((x.received || [])[i]); if (!it.due && !got) return;
+          const t = items.get(i) || { i, name: E.itemName(c, i), due: 0, got: 0 };
+          t.due += it.due; t.got += got; items.set(i, t);
+          if (it.due - got > tol()) missing.push({ date: x.date, model: pm.get(x.priceId)?.model || 'موديل محذوف', qty: x.qty, item: t.name, left: it.due - got });
+        });
+      });
+    const rows = [...items.values()].sort((a, b) => a.i - b.i);
+    const sum = (k) => rows.reduce((a, t) => a + t[k], 0);
+    const paid = state.payments.filter((p) => p.companyId === c.id && (p.date || '').startsWith(month)).reduce((a, p) => a + E.n(p.amount), 0);
+    return { name: c.name, devs, rows, missing, due: sum('due'), got: sum('got'), paid };
+  }).filter((c) => c.devs || c.paid);
+  return { month, companies };
+}
+
+function viewReport() {
+  const { month, companies } = monthData();
+  const sum = (k) => companies.reduce((a, c) => a + c[k], 0);
+  return `<h1>🧾 تقرير شهر ${esc(month)}</h1>
+  <div class="toolbar"><label class="field">الشهر<input class="in" type="month" data-ui="month" data-fk="ui:month" value="${esc(month)}" style="min-width:180px"></label>
+    <span class="grow"></span><button class="btn" data-act="print">🖨 طباعة / PDF</button><button class="btn sec" data-act="csv">⬇ ملف Excel</button></div>
+  <div class="grid-cards">${bigCard('أجهزة اتباعت', sum('devs'))}${bigCard('الحوافز المستحقة', E.fmt(sum('due')))}${bigCard('وصل على البنود', E.fmt(sum('got')))}${bigCard('الناقص', E.fmt(sum('due') - sum('got')))}${bigCard('دفعات اتسجلت في الشهر', E.fmt(sum('paid')))}</div>
+  ${companies.map((c) => `<h2>${esc(c.name)} — ${c.devs} جهاز</h2>
+    <div class="wrap" style="max-height:none"><table class="t"><thead><tr class="r1"><th>البند</th><th>المستحق</th><th>وصل</th><th>الناقص</th></tr></thead><tbody>
+    ${c.rows.map((t) => `<tr><td>${esc(t.name)}</td><td class="num">${E.fmt(t.due)}</td><td class="num">${E.fmt(t.got)}</td><td class="num">${E.fmt(t.due - t.got)}</td></tr>`).join('')}
+    <tr><td><b>الإجمالي</b></td><td class="num"><b>${E.fmt(c.due)}</b></td><td class="num"><b>${E.fmt(c.got)}</b></td><td class="num"><b>${E.fmt(c.due - c.got)}</b></td></tr></tbody></table></div>
+    <p class="tag">دفعات ${esc(c.name)} المسجلة في الشهر: <b>${E.fmt(c.paid)}</b></p>
+    ${c.missing.length ? `<div class="wrap" style="max-height:none"><table class="t"><thead><tr class="r1"><th>تاريخ البيع</th><th>الموديل</th><th>العدد</th><th>البند الناقص</th><th>المبلغ الناقص</th></tr></thead><tbody>
+    ${c.missing.map((m) => `<tr><td>${esc(m.date)}</td><td>${esc(m.model)}</td><td>${esc(m.qty)}</td><td>${esc(m.item)}</td><td class="num">${E.fmt(m.left)}</td></tr>`).join('')}</tbody></table></div>` : ''}`).join('') || '<div class="card empty" style="margin-top:14px">مفيش بيعات ولا دفعات في الشهر ده.</div>'}
+  <div class="note">«وصل على البنود» = اللي كتبته في خانة «وصل» لبيعات الشهر ده، حتى لو الفلوس وصلت بعده. «دفعات الشهر» = الدفعات اللي تاريخها جوه الشهر.</div>`;
+}
+
+function downloadReport() {
+  const { month, companies } = monthData();
+  const lines = [['الشركة', 'البند', 'المستحق', 'وصل', 'الناقص']];
+  companies.forEach((c) => {
+    c.rows.forEach((t) => lines.push([c.name, t.name, t.due.toFixed(2), t.got.toFixed(2), (t.due - t.got).toFixed(2)]));
+    lines.push([c.name, 'الإجمالي', c.due.toFixed(2), c.got.toFixed(2), (c.due - c.got).toFixed(2)]);
+    lines.push([c.name, 'دفعات الشهر', '', c.paid.toFixed(2), '']);
+  });
+  lines.push([], ['الشركة', 'تاريخ البيع', 'الموديل', 'العدد', 'البند الناقص', 'المبلغ الناقص']);
+  companies.forEach((c) => c.missing.forEach((m) => lines.push([c.name, m.date, m.model, m.qty, m.item, m.left.toFixed(2)])));
+  const csv = '\ufeff' + lines.map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `report-${month}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 function viewTrackPicker() {
@@ -803,13 +864,40 @@ function viewRegister() {
 }
 
 // عدّاد العرض: كام جهاز دخل فيه من البيعات المتسجلة
+function soldCounters(c, o) {
+  const open = today() >= o.from && today() <= o.to;
+  const list = (o.models || []).map((id) => state.prices.find((p) => p.id === id)).filter(Boolean);
+  if (!list.length) return '<div class="tag">اختار موديلات العرض (من 🎁 العروض المؤقتة) عشان يظهر عداد + لكل موديل.</div>';
+  return list.map((p) => {
+    const sold = state.sales.filter((x) => x.priceId === p.id && x.date >= o.from && x.date <= o.to).reduce((a, x) => a + E.n(x.qty), 0);
+    const btn = (act, label) => `<button type="button" data-act="${act}" data-id="${c.id}" data-pid="${p.id}" ${open ? '' : 'disabled style="opacity:.4;cursor:not-allowed"'}>${label}</button>`;
+    return `<div class="stepper" style="margin-top:8px"><b style="flex:1">${esc(p.model)}</b>${btn('sold-minus', '−')}<span class="pv-total" style="min-width:48px;text-align:center">${sold}</span>${btn('sold-plus', '+')}</div>`;
+  }).join('') + (open ? '<div class="tag" style="margin-top:4px">+ بيسجّل جهاز اتباع النهاردة (الكوميشنز العادية + العرض).</div>' : '');
+}
+// زرار + و − : بيزود أو ينقص سطر بيع النهاردة للموديل ده
+function countSale(cid, pid, step) {
+  const rows = state.sales.filter((x) => x.companyId === cid && x.priceId === pid && x.date === today());
+  const row = rows[rows.length - 1], paid = (x) => (x.received || []).some((v) => E.isNum(v));
+  if (step > 0) {
+    if (row && !paid(row)) api.update('sales', row.id, { qty: E.n(row.qty) + 1 }).catch(saveFailed);
+    else api.add('sales', { companyId: cid, date: today(), priceId: pid, qty: 1, received: [], snap: E.snapshot(state.companies.find((c) => c.id === cid), state.prices.find((p) => p.id === pid)), order: nextOrder() }).catch(saveFailed);
+    toast('+1 ✓');
+  } else {
+    if (!row) { toast('مفيش بيعة النهاردة للموديل ده تنقص منها', 'bad'); return; }
+    if (paid(row) && !confirm('السطر ده متعلّم فيه فلوس وصلت. تنقص منه برضه؟')) return;
+    if (E.n(row.qty) > 1) api.update('sales', row.id, { qty: E.n(row.qty) - 1 }).catch(saveFailed);
+    else api.remove('sales', row.id).catch(saveFailed);
+    toast('−1 ✓');
+  }
+}
+
 function offerStats(c, o, i) {
   if (!E.isNum(o.amount) || !o.from || !o.to) return '<div class="note">اكتب المبلغ وتاريخ «من» و«إلى» عشان العرض يشتغل.</div>';
   let devs = 0;
   E.offerAlloc(c, state.sales).forEach((list) => list.forEach((a) => { if (a.oi === i) devs += a.qty; }));
   const now = today(), when = now < o.from ? 'لسه ما بدأش' : now > o.to ? 'خلص' : 'شغال دلوقتي';
   const names = (o.models || []).map((id) => state.prices.find((p) => p.id === id)?.model).filter(Boolean);
-  return `<div class="note">📊 <b>${esc(o.name || 'عرض')}</b> (${esc(names.join('، ') || 'كل الموديلات')}، من ${esc(o.from)} لـ ${esc(o.to)}) — دخل في العرض: <b>${devs}</b> جهاز = <b>${E.fmt(devs * o.amount)}</b> ج — ${when}</div>`;
+  return `<div class="note">📊 <b>${esc(o.name || 'عرض')}</b> (${esc(names.join('، ') || 'كل الموديلات')}، من ${esc(o.from)} لـ ${esc(o.to)}) — دخل في العرض: <b>${devs}</b> جهاز = <b>${E.fmt(devs * o.amount)}</b> ج — ${when}${soldCounters(c, o)}</div>`;
 }
 
 function offersBlock(c) {
@@ -900,7 +988,7 @@ function viewLogin() {
 }
 
 /* ---------- الراوتر والرسم ---------- */
-const NAV = [['home', '🏠 الرئيسية'], ['register', '✍️ تسجيل'], ['track', '📦 التتبع'], ['summary', '📊 الملخص'], ['payments', '💰 الدفعات'], ['prices', '🏷️ الأسعار'], ['companies', '🏢 الشركات'], ['help', '📖 الدليل']];
+const NAV = [['home', '🏠 الرئيسية'], ['register', '✍️ تسجيل'], ['track', '📦 التتبع'], ['summary', '📊 الملخص'], ['report', '🧾 التقرير الشهري'], ['payments', '💰 الدفعات'], ['prices', '🏷️ الأسعار'], ['companies', '🏢 الشركات'], ['help', '📖 الدليل']];
 const route = () => { const [, p = 'home', id] = location.hash.replace(/^#\/?/, '#/').split('/'); return { p: p || 'home', id }; };
 
 function layout(inner, p) {
@@ -930,7 +1018,7 @@ function render() {
   let inner;
   if (state.error) inner = `<div class="card empty err">${esc(state.error)}</div>`;
   else if (!state.ready) inner = '<p class="loading">جاري تحميل البيانات…</p>';
-  else inner = { home: viewHome, register: viewRegister, summary: viewSummary, payments: viewPayments, prices: viewPrices, companies: viewCompanies, help: viewHelp, users: viewUsers, track: () => (id ? viewTrack(id) : viewTrackPicker()) }[p]?.() ?? viewHome();
+  else inner = { home: viewHome, register: viewRegister, summary: viewSummary, payments: viewPayments, prices: viewPrices, companies: viewCompanies, help: viewHelp, report: viewReport, users: viewUsers, track: () => (id ? viewTrack(id) : viewTrackPicker()) }[p]?.() ?? viewHome();
   $app.innerHTML = layout(inner, p);
   if (readOnly()) lockView();
   if (state.ready) enhance(p + (id || ''));
@@ -1069,6 +1157,9 @@ document.addEventListener('click', async (e) => {
     else if (act === 'reg-model') { ui.rp = id; render(); }
     else if (act === 'reg-qty') { ui.rq = Math.max(1, (parseInt(arDigits(String(ui.rq)), 10) || 1) + +b.dataset.d); render(); }
     else if (act === 'toggle-offers') { ui.showOffers = !ui.showOffers; render(); }
+    else if (act === 'sold-plus' || act === 'sold-minus') countSale(id, b.dataset.pid, act === 'sold-plus' ? 1 : -1);
+    else if (act === 'print') window.print();
+    else if (act === 'csv') downloadReport();
     else if (act === 'pay-open') { ui.payOpen = true; render(); }
     else if (act === 'pay-close') { ui.payOpen = false; render(); }
     else if (act === 'reg-save') {
