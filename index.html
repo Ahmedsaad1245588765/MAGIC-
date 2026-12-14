@@ -123,6 +123,9 @@ table.t tbody tr:hover td{background:rgba(47,109,181,.09)}
 /* تنبيه الأسعار الناقصة */
 .warnbar{background:#fff176;color:#3d3200;border:1px solid #d9a400;border-inline-start:6px solid #d9a400;border-radius:10px;padding:10px 14px;margin:10px 0;font-size:14px;font-weight:600}
 .warnbar a{color:#1f4e8c}
+.warnlink{font:inherit;font-weight:800;color:#1f4e8c;background:rgba(255,255,255,.55);border:1px solid #d9a400;border-radius:7px;padding:1px 8px;cursor:pointer;text-decoration:underline}
+.warnlink:hover{background:#fff}
+table.t tbody tr.warn.flash td{box-shadow:inset 0 0 0 100px rgba(255,140,0,.6)!important;transition:box-shadow .3s}
 table.t tbody tr.warn td,table.t tbody tr.warn:nth-child(even) td,table.t tbody tr.warn:hover td{background:#fff176!important;color:#3d3200}
 table.t tbody tr.warn .in{background:#ffe97a;color:#3d3200}
 .rcard.warn{background:#fff176;color:#3d3200;border-color:#d9a400}
@@ -570,12 +573,12 @@ function priceWarn(sales, withCompany) {
   for (const x of sales) {
     const m = pm.get(x.priceId);
     if (!m || (+m.sellPrice > 0 && +m.companyPrice > 0)) continue;
-    const e = miss.get(m.id) || { name: (withCompany && cm.get(m.companyId) ? cm.get(m.companyId).name + ' - ' : '') + m.model, qty: 0 };
+    const e = miss.get(m.id) || { cid: m.companyId, pid: m.id, name: (withCompany && cm.get(m.companyId) ? cm.get(m.companyId).name + ' - ' : '') + m.model, qty: 0 };
     e.qty += E.n(x.qty); miss.set(m.id, e);
   }
   if (!miss.size) return '';
   const list = [...miss.values()], devs = list.reduce((a, e) => a + e.qty, 0);
-  return `<div class="warnbar">⚠ ${list.length === 1 ? 'فيه موديل واحد' : 'فيه ' + list.length + ' موديلات'} اتباعت (${devs} ${devs === 1 ? 'جهاز' : 'أجهزة'}) من غير سعر في قائمة الأسعار: ${list.map((e) => `<b>${esc(e.name)}</b> (${e.qty})`).join('، ')}. ضيف السعر من صفحة <a href="#/prices">الأسعار</a>.</div>`;
+  return `<div class="warnbar">⚠ ${list.length === 1 ? 'فيه موديل واحد' : 'فيه ' + list.length + ' موديلات'} اتباعت (${devs} ${devs === 1 ? 'جهاز' : 'أجهزة'}) من غير سعر في قائمة الأسعار: ${list.map((e) => `<button type="button" class="warnlink" data-act="goto-warn" data-id="${esc(e.cid)}" data-pid="${esc(e.pid)}" title="دوس عشان توصل للسطر">${esc(e.name)}</button> (${e.qty})`).join('، ')}. دوس على اسم الموديل عشان توصل لسطره، أو ضيف السعر من صفحة <a href="#/prices">الأسعار</a>.</div>`;
 }
 const chip = (kind, text) => (text ? `<span class="chip ${kindCls[kind] || ''}">${esc(text)}</span>` : '');
 const bigCard = (l, v) => `<div class="card big"><div class="lbl">${l}</div><div class="val">${v}</div></div>`;
@@ -736,7 +739,7 @@ function viewTrack(cid) {
   const th1 = used.map((it) => `<th class="item">${esc(E.itemName(company, it))}</th>`).join('');
   const th2 = used.map(() => '<th class="sub">الإجمالي</th>').join('');
   const noPrice = (p) => !!p && (!(+p.sellPrice > 0) || !(+p.companyPrice > 0));
-  const body = rows.map(({ s, i, c }) => `<tr${noPrice(pmap.get(s.priceId)) ? ' class="warn" title="الموديل ده ناقصه سعر في قائمة الأسعار"' : ''}>
+  const body = rows.map(({ s, i, c }) => `<tr${noPrice(pmap.get(s.priceId)) ? ` class="warn" data-pid="${esc(s.priceId)}" title="الموديل ده ناقصه سعر في قائمة الأسعار"` : ''}>
     <td class="tag">${i + 1}</td>
     <td>${fld({ col: 'sales', id: s.id, path: 'date', type: 'date', value: s.date, cls: 'w-date' })}</td>
     <td><select class="in w-model" data-col="sales" data-id="${s.id}" data-path="priceId" data-type="text" data-fk="sales:${s.id}:priceId">${opt(s)}</select></td>
@@ -1171,6 +1174,7 @@ document.addEventListener('click', async (e) => {
     else if (act === 'reg-qty') { ui.rq = Math.max(1, (parseInt(arDigits(String(ui.rq)), 10) || 1) + +b.dataset.d); render(); }
     else if (act === 'toggle-offers') { ui.showOffers = !ui.showOffers; render(); }
     else if (act === 'sold-plus' || act === 'sold-minus') countSale(id, b.dataset.pid, act === 'sold-plus' ? 1 : -1);
+    else if (act === 'goto-warn') { ui.focusPid = b.dataset.pid; const r = route(); if (r.p === 'track' && r.id === id) focusWarnRow(); else location.hash = '#/track/' + id; }
     else if (act === 'print') window.print();
     else if (act === 'csv') downloadReport();
     else if (act === 'pay-open') { ui.payOpen = true; render(); }
@@ -1215,7 +1219,14 @@ async function seed(SEED) {
   await api.setSettings(SEED.settings);
 }
 
-window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+function focusWarnRow() {
+  const pid = ui.focusPid; ui.focusPid = ''; if (!pid) return;
+  const tr = [...document.querySelectorAll('tr.warn')].find((t) => t.dataset.pid === pid);
+  if (!tr) return;
+  tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  tr.classList.add('flash'); setTimeout(() => tr.classList.remove('flash'), 2400);
+}
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); focusWarnRow(); });
 onChange(schedule);
 
 (async function boot() {
