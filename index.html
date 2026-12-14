@@ -284,23 +284,13 @@ function saleCalc(sale, company, price, tol = DEFAULT_TOLERANCE, alloc = []) {
       if (p.pct && !isNum(C)) { noPrice = true; out.items.push({ used: true, due: null, status: { kind: '', text: '' } }); continue; }
       due = round2(+qty * (n(C) * p.pct + p.fixed) * (1 - p.tax));
     }
-    const rec = (sale.received || [])[i];
-    const st = itemStatus(due, rec, tol);
     dueSum += due;
-    gotSum += n(rec);
-    if (st.kind === 'wait') wait.push(itemName(company, i));
-    if (st.kind === 'short' || st.kind === 'over') bad.push(itemName(company, i));
-    out.items.push({ used: true, due, status: st });
+    out.items.push({ used: true, due, status: { kind: '', text: '' } });
   }
   out.due = dueSum; out.got = gotSum; out.left = dueSum - gotSum;
   if (!hasQty) { out.status = '⚠ اكتب العدد'; out.statusKind = 'bad'; return out; }
   if (noPrice) { out.status = '⚠ سعر الشركة مش مكتوب للموديل ده'; out.statusKind = 'bad'; return out; }
-  if (!wait.length && !bad.length) { out.status = '✔ كله وصل'; out.statusKind = 'ok'; return out; }
-  out.status =
-    (bad.length ? '⚠ ناقص/غلط: ' + bad.join('، ') : '') +
-    (bad.length && wait.length ? '  |  ' : '') +
-    (wait.length ? '⏳ لسه: ' + wait.join('، ') : '');
-  out.statusKind = bad.length ? 'bad' : 'wait';
+  out.status = ''; out.statusKind = 'ok';
   return out;
 }
 
@@ -609,17 +599,17 @@ function viewHome() {
 function summaryTable(S, full) {
   if (!S.length) return '<div class="card empty">مفيش شركات لسه.</div>';
   const head = full
-    ? ['الشركة', 'إجمالي المستحق (من الأجهزة المباعة)', 'اللي الشركة دفعته', 'المتبقي على الشركة', 'موزّع على الأجهزة (في التتبع)', 'دفعات لسه ما اتوزعتش', 'سطور لسه فيها حاجة', 'سطور فيها ناقص/غلط', 'الحالة']
+    ? ['الشركة', 'إجمالي المستحق (من الأجهزة المباعة)', 'اللي الشركة دفعته', 'المتبقي على الشركة', 'سطور فيها مشكلة (موديل/عدد/سعر)', 'الحالة']
     : ['الشركة', 'المستحق', 'المدفوع', 'المتبقي', 'الحالة'];
   return `<div class="wrap"><table class="t"><thead><tr class="r1">${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>
   ${S.map((s) => `<tr><td><a href="#/track/${s.id}"><b>${esc(s.name)}</b></a></td><td class="num">${E.fmt(s.due)}</td><td class="num">${E.fmt(s.paid)}</td><td class="num">${E.fmt(s.left)}</td>
-   ${full ? `<td class="num">${E.fmt(s.distributed)}</td><td class="num">${E.fmt(s.undistributed)}</td><td>${s.wait}</td><td>${s.bad}</td>` : ''}<td>${chip(s.kind, s.text) || esc(s.text)}${s.due > 0 ? `<div class="bar" title="${Math.round(Math.max(0, Math.min(100, s.paid / s.due * 100)))}% اتسدد"><i style="width:${Math.max(0, Math.min(100, s.paid / s.due * 100)).toFixed(0)}%"></i></div>` : ''}</td></tr>`).join('')}
+   ${full ? `<td>${s.bad}</td>` : ''}<td>${chip(s.kind, s.text) || esc(s.text)}${s.due > 0 ? `<div class="bar" title="${Math.round(Math.max(0, Math.min(100, s.paid / s.due * 100)))}% اتسدد"><i style="width:${Math.max(0, Math.min(100, s.paid / s.due * 100)).toFixed(0)}%"></i></div>` : ''}</td></tr>`).join('')}
   </tbody></table></div>`;
 }
 
 function viewSummary() {
   return `<h1>📊 الملخص — المستحق على كل شركة وإيه اللي اتدفع</h1>
-  <p class="sub">المتبقي على الشركة = إجمالي المستحق − دفعاتها. «دفعات لسه ما اتوزعتش» = فلوس دفعتها الشركة ولسه ما علّمتهاش على أجهزة في التتبع.</p>
+  <p class="sub">المتبقي على الشركة = إجمالي المستحق − دفعاتها.</p>
   <div class="inline" style="margin-bottom:14px"><label class="field">سماحية الفرق (جنيه)<input class="in" data-setting="tolerance" value="${esc(tol())}" inputmode="decimal"></label>
   <span class="tag">أي فرق أقل من كده بيتعتبر «تم».</span></div>
   ${summaryTable(summaries(), true)}`;
@@ -639,10 +629,9 @@ function monthData() {
         devs += E.n(x.qty);
         E.usedWithOffers(c).forEach((i) => {
           const it = r.items[i]; if (!it || it.due === null) return;
-          const got = E.n((x.received || [])[i]); if (!it.due && !got) return;
+          const got = 0; if (!it.due) return;
           const t = items.get(i) || { i, name: E.itemName(c, i), due: 0, got: 0 };
           t.due += it.due; t.got += got; items.set(i, t);
-          if (it.due - got > tol()) missing.push({ date: x.date, model: pm.get(x.priceId)?.model || 'موديل محذوف', qty: x.qty, item: t.name, left: it.due - got });
         });
       });
     const rows = [...items.values()].sort((a, b) => a.i - b.i);
@@ -663,26 +652,23 @@ function viewReport() {
     <span class="grow"></span><button class="btn" data-act="print">🖨 طباعة / PDF</button><button class="btn sec" data-act="csv">⬇ ملف Excel</button></div>
   <div class="grid-cards">${bigCard('أجهزة اتباعت', sum('devs'))}${bigCard('الحوافز المستحقة', E.fmt(sum('due')))}${bigCard('الناقص (الحوافز − الدفعات)', E.fmt(sum('due') - sum('paid')))}${bigCard('الفلوس اللي وصلت في الشهر (الدفعات)', E.fmt(sum('paid')))}</div>
   ${companies.map((c) => `<h2>${esc(c.name)} — ${c.devs} جهاز</h2>
-    <div class="wrap" style="max-height:none"><table class="t"><thead><tr class="r1"><th>البند</th><th>المستحق</th><th>وصل</th><th>الناقص</th></tr></thead><tbody>
-    ${c.rows.map((t) => `<tr><td>${esc(t.name)}</td><td class="num">${E.fmt(t.due)}</td><td class="num">${E.fmt(t.got)}</td><td class="num">${E.fmt(t.due - t.got)}</td></tr>`).join('')}
-    <tr><td><b>الإجمالي</b></td><td class="num"><b>${E.fmt(c.due)}</b></td><td class="num"><b>${E.fmt(c.got)}</b></td><td class="num"><b>${E.fmt(c.due - c.got)}</b></td></tr></tbody></table></div>
+    <div class="wrap" style="max-height:none"><table class="t"><thead><tr class="r1"><th>البند</th><th>المستحق</th></tr></thead><tbody>
+    ${c.rows.map((t) => `<tr><td>${esc(t.name)}</td><td class="num">${E.fmt(t.due)}</td></tr>`).join('')}
+    <tr><td><b>الإجمالي</b></td><td class="num"><b>${E.fmt(c.due)}</b></td></tr></tbody></table></div>
     <p class="tag">دفعات ${esc(c.name)} المسجلة في الشهر: <b>${E.fmt(c.paid)}</b> — الناقص (الحوافز − الدفعات): <b>${E.fmt(c.due - c.paid)}</b></p>
-    ${c.missing.length ? `<div class="wrap" style="max-height:none"><table class="t"><thead><tr class="r1"><th>تاريخ البيع</th><th>الموديل</th><th>العدد</th><th>البند الناقص</th><th>المبلغ الناقص</th></tr></thead><tbody>
-    ${c.missing.map((m) => `<tr><td>${esc(m.date)}</td><td>${esc(m.model)}</td><td>${esc(m.qty)}</td><td>${esc(m.item)}</td><td class="num">${E.fmt(m.left)}</td></tr>`).join('')}</tbody></table></div>` : ''}`).join('') || '<div class="card empty" style="margin-top:14px">مفيش بيعات ولا دفعات في الشهر ده.</div>'}
-  <div class="note">«الفلوس اللي وصلت في الشهر» = مجموع الدفعات اللي تاريخها جوه الشهر ده (بغض النظر عن بيعة أنهي شهر). «الناقص» فوق = الحوافز المستحقة − دفعات الشهر. عمود «وصل» في الجدول = اللي كتبته في خانة «وصل» لبيعات الشهر.</div>`;
+`).join('') || '<div class="card empty" style="margin-top:14px">مفيش بيعات ولا دفعات في الشهر ده.</div>'}
+  <div class="note">«الفلوس اللي وصلت في الشهر» = مجموع الدفعات اللي تاريخها جوه الشهر ده (بغض النظر عن بيعة أنهي شهر). «الناقص» فوق = الحوافز المستحقة − دفعات الشهر. الجدول بيعرض المستحق لكل بند.</div>`;
 }
 
 function downloadReport() {
   const { month, companies, sel } = monthData();
-  const lines = [['الشركة', 'البند', 'المستحق', 'وصل', 'الناقص']];
+  const lines = [['الشركة', 'البند', 'المبلغ']];
   companies.forEach((c) => {
-    c.rows.forEach((t) => lines.push([c.name, t.name, t.due.toFixed(2), t.got.toFixed(2), (t.due - t.got).toFixed(2)]));
-    lines.push([c.name, 'الإجمالي', c.due.toFixed(2), c.got.toFixed(2), (c.due - c.got).toFixed(2)]);
-    lines.push([c.name, 'دفعات الشهر', '', c.paid.toFixed(2), '']);
-    lines.push([c.name, 'الناقص (الحوافز − الدفعات)', '', '', (c.due - c.paid).toFixed(2)]);
+    c.rows.forEach((t) => lines.push([c.name, t.name, t.due.toFixed(2)]));
+    lines.push([c.name, 'الإجمالي (المستحق)', c.due.toFixed(2)]);
+    lines.push([c.name, 'دفعات الشهر', c.paid.toFixed(2)]);
+    lines.push([c.name, 'الناقص (الحوافز − الدفعات)', (c.due - c.paid).toFixed(2)]);
   });
-  lines.push([], ['الشركة', 'تاريخ البيع', 'الموديل', 'العدد', 'البند الناقص', 'المبلغ الناقص']);
-  companies.forEach((c) => c.missing.forEach((m) => lines.push([c.name, m.date, m.model, m.qty, m.item, m.left.toFixed(2)])));
   const csv = '\ufeff' + lines.map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -703,34 +689,30 @@ function viewTrack(cid) {
   const used = E.usedWithOffers(company);
   const A = E.offerAlloc(company, state.sales);
   const all = state.sales.filter((s) => s.companyId === cid).map((s, i) => ({ s, i, c: E.saleCalc(s, company, pmap.get(s.priceId), tol(), A.get(s.id)) }));
-  const tot = { due: 0, got: 0, left: 0 };
-  const late = used.map(() => 0);
+  const tot = { due: 0 };
+  const itemTot = used.map(() => 0);
   all.forEach(({ c }) => {
-    tot.due += E.n(c.due); tot.got += E.n(c.got); tot.left += E.n(c.left);
-    used.forEach((it, k) => { const x = c.items[it]; if (x && x.status.kind === 'wait') late[k] += E.n(x.due); });
+    tot.due += E.n(c.due);
+    used.forEach((it, k) => { const x = c.items[it]; if (x) itemTot[k] += E.n(x.due); });
   });
   const q = ui.q.trim().toLowerCase();
   const rows = all.filter(({ s, c }) => {
     if (q && !(pmap.get(s.priceId)?.model || '').toLowerCase().includes(q)) return false;
-    if (ui.st === 'wait') return c.status.includes('⏳');
-    if (ui.st === 'bad') return c.status.startsWith('⚠') || c.status.includes('ناقص/غلط');
-    if (ui.st === 'ok') return c.statusKind === 'ok';
+    if (ui.st === 'bad') return c.statusKind === 'bad';
     return true;
   });
   const opt = (s) => `<option value=""></option>` + prices.map((p) => `<option value="${p.id}" ${p.id === s.priceId ? 'selected' : ''}>${esc(p.model)}</option>`).join('')
     + (s.priceId && !pmap.get(s.priceId) ? `<option value="${esc(s.priceId)}" selected>(موديل محذوف)</option>` : '');
-  const th1 = used.map((it) => `<th class="item" colspan="3">${esc(E.itemName(company, it))}</th>`).join('');
-  const th2 = used.map(() => '<th class="sub">المفروض</th><th class="sub inp" style="background:var(--orange)">وصل ✎</th><th class="sub">الحالة</th>').join('');
+  const th1 = used.map((it) => `<th class="item">${esc(E.itemName(company, it))}</th>`).join('');
+  const th2 = used.map(() => '<th class="sub">الإجمالي</th>').join('');
   const body = rows.map(({ s, i, c }) => `<tr>
     <td class="tag">${i + 1}</td>
     <td>${fld({ col: 'sales', id: s.id, path: 'date', type: 'date', value: s.date, cls: 'w-date' })}</td>
     <td><select class="in w-model" data-col="sales" data-id="${s.id}" data-path="priceId" data-type="text" data-fk="sales:${s.id}:priceId">${opt(s)}</select></td>
     <td>${fld({ col: 'sales', id: s.id, path: 'qty', type: 'num', value: s.qty, cls: 'w-qty' })}</td>
     <td class="statuscell">${c.status ? chip(c.statusKind, c.status) : ''}</td>
-    <td class="num">${E.fmt(c.due)}</td><td class="num">${E.fmt(c.got)}</td><td class="num">${E.fmt(c.left)}</td>
-    ${used.map((it) => { const x = c.items[it]; return `<td class="num">${x.due === null ? '' : E.fmt(x.due)}</td>
-      <td>${fld({ col: 'sales', id: s.id, path: 'received.' + it, type: 'num', value: (s.received || [])[it], cls: 'w-qty' })}</td>
-      <td>${x.status.kind === 'wait' ? `<button class="chip s-wait fill" data-act="fill" data-sid="${s.id}" data-i="${it}" data-due="${x.due}" title="اضغط لو المبلغ وصل بالكامل">لسه · وصل؟</button>` : chip(x.status.kind, x.status.text)}</td>`; }).join('')}
+    <td class="num">${E.fmt(c.due)}</td>
+    ${used.map((it) => { const x = c.items[it]; return `<td class="num">${x.due === null ? '' : E.fmt(x.due)}</td>`; }).join('')}
     <td><button class="x" title="حذف السطر" data-act="del-sale" data-id="${s.id}">✕</button></td></tr>`).join('');
   return `
   <div class="toolbar">
@@ -738,12 +720,12 @@ function viewTrack(cid) {
     <span class="grow"></span>
     <label class="field">الشركة ←<select class="in" data-nav="track" style="min-width:150px;background:#FFF2CC;color:#00f">${state.companies.map((c) => `<option value="${c.id}" ${c.id === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
   </div>
-  <p class="sub">اكتب الموديل والعدد. كل ما بند فلوس يوصل اكتب مبلغه في عمود «وصل».</p>
+  <p class="sub">اكتب التاريخ والموديل والعدد، والمفروض لكل بند بيتحسب لوحده. الفلوس اللي الشركة بتدفعها بتتسجل من صفحة الدفعات.</p>
   <div class="toolbar">
     <button class="btn" data-act="add-sale" data-id="${cid}">➕ سطر بيع جديد</button>
     <input class="in" style="max-width:200px;text-align:start" data-ui="q" data-fk="ui:q" placeholder="🔍 دوّر على موديل" value="${esc(ui.q)}">
     <select class="in" style="max-width:190px" data-ui="st" data-fk="ui:st">
-      ${[['all', 'كل السطور'], ['wait', '⏳ فيها لسه'], ['bad', '⚠ فيها ناقص/غلط'], ['ok', '✔ كله وصل']].map(([v, l]) => `<option value="${v}" ${ui.st === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      ${[['all', 'كل السطور'], ['bad', '⚠ فيها مشكلة']].map(([v, l]) => `<option value="${v}" ${ui.st === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <span class="tag">${rows.length} من ${all.length} سطر</span>
   </div>
   ${(company.offers || []).slice(0, E.MAX_OFFERS).map((o, i) => (E.isNum(o.amount) && o.from && o.to ? offerStats(company, o, i) : '')).join('')}
@@ -751,11 +733,11 @@ function viewTrack(cid) {
   ${!used.length ? `<div class="note">الشركة دي مفيهاش بنود. ضيف بنودها من صفحة <a href="#/companies">الشركات</a>.</div>` : ''}
   <div class="wrap"><table class="t">
    <thead>
-    <tr class="tot r1"><td colspan="5" style="text-align:start">الإجماليات ←</td><td>${E.fmt(tot.due)}</td><td>${E.fmt(tot.got)}</td><td>${E.fmt(tot.left)}</td>${late.map((l) => `<td colspan="3" class="late">لسه: ${E.fmt(l, 0)}</td>`).join('')}<td></td></tr>
-    <tr class="r2"><th rowspan="2">#</th><th class="inp" rowspan="2">تاريخ البيع ✎</th><th class="inp" rowspan="2">الموديل ✎</th><th class="inp" rowspan="2">العدد ✎</th><th rowspan="2">حالة السطر</th><th rowspan="2">إجمالي المفروض</th><th rowspan="2">إجمالي اللي وصل</th><th rowspan="2">المتبقي</th>${th1}<th rowspan="2"></th></tr>
+    <tr class="tot r1"><td colspan="5" style="text-align:start">الإجماليات ←</td><td>${E.fmt(tot.due)}</td>${itemTot.map((l) => `<td>${E.fmt(l)}</td>`).join('')}<td></td></tr>
+    <tr class="r2"><th rowspan="2">#</th><th class="inp" rowspan="2">تاريخ البيع ✎</th><th class="inp" rowspan="2">الموديل ✎</th><th class="inp" rowspan="2">العدد ✎</th><th rowspan="2">حالة السطر</th><th rowspan="2">إجمالي المفروض</th>${th1}<th rowspan="2"></th></tr>
     <tr class="r3">${th2}</tr>
    </thead>
-   <tbody>${body || `<tr><td colspan="${9 + used.length * 3}" class="empty">${all.length ? 'مفيش سطور بتطابق الفلتر.' : 'لسه مفيش سطور. دوس «سطر بيع جديد».'}</td></tr>`}</tbody>
+   <tbody>${body || `<tr><td colspan="${7 + used.length}" class="empty">${all.length ? 'مفيش سطور بتطابق الفلتر.' : 'لسه مفيش سطور. دوس «سطر بيع جديد».'}</td></tr>`}</tbody>
   </table></div>`;
 }
 
@@ -838,11 +820,10 @@ function viewRegister() {
     const c = cm.get(s.companyId); if (!c) return '';
     const m = pm.get(s.priceId), r = E.saleCalc(s, c, m, tol(), AM.get(c.id).get(s.id));
     const chips = E.usedWithOffers(c).map((it) => { const x = r.items[it]; if (!x || x.due === null) return ''; const nm = esc(E.itemName(c, it));
-      return x.status.kind === 'wait' ? `<button class="chip s-wait fill" data-act="fill" data-sid="${s.id}" data-i="${it}" data-due="${x.due}">${nm} ${E.fmtShort(x.due)} — وصل؟</button>`
-        : `<span class="chip ${kindCls[x.status.kind] || ''}">${nm} ${x.status.kind === 'done' ? '✓' : esc(x.status.text)}</span>`; }).join('');
+      return `<span class="chip">${nm} ${E.fmtShort(x.due)}</span>`; }).join('');
     return `<div class="rcard ${r.statusKind}"><div class="rtop"><div><b>${esc(m?.model || 'موديل محذوف')}</b><small>${esc(c.name)}</small><small>${esc(s.date || '')}</small></div>
       <div class="rqty">×${esc(s.qty ?? '')}</div><button class="x" title="حذف" data-act="del-sale" data-id="${s.id}">✕</button></div>
-      <div class="rchips">${chips}</div><div class="rfoot">${chip(r.statusKind, r.status)}<span class="tag">المفروض ${E.fmt(r.due)}</span></div></div>`;
+      <div class="rchips">${chips}</div><div class="rfoot">${r.status ? chip(r.statusKind, r.status) : ''}<span class="tag">المفروض ${E.fmt(r.due)}</span></div></div>`;
   }).join('') || '<div class="card empty">لسه مفيش بيعات. سجّل أول بيعة من الشمال.</div>';
   const pays = state.payments.slice().reverse().slice(0, 5).map((p) => `<div class="prow"><b>${esc(coName(p.companyId))}</b><span>${E.fmt(p.amount)}</span><small>${esc(p.date || '')}</small></div>`).join('');
   const modal = !ui.payOpen ? '' : `<div class="pay-ov"><div class="ov-bg" data-act="pay-close"></div>
@@ -852,8 +833,8 @@ function viewRegister() {
       <label class="field">التاريخ<input class="in" type="date" name="date" value="${today()}"></label>
       <label class="field">ملاحظات<input class="in" name="notes" style="text-align:start" autocomplete="off"></label>
       <div class="inline" style="margin-top:12px"><button class="btn" type="submit">تسجيل الدفعة</button><button class="btn sec" type="button" data-act="pay-close">إلغاء</button></div></form></div>`;
-  return `<h1>✍️ تسجيل</h1><p class="sub">سجّل بيعة، علّم اللي وصل، أو سجّل دفعة، من غير جداول.</p>
-  <div class="grid-cards" style="margin-bottom:16px">${bigCard('أجهزة اتباعت النهاردة', st.devs)}${bigCard('المفروض عنها', E.fmt(st.due))}${bigCard('اللي وصل عنها', E.fmt(st.got))}${bigCard('دفعات النهاردة', E.fmt(st.pay))}</div>
+  return `<h1>✍️ تسجيل</h1><p class="sub">سجّل بيعة أو سجّل دفعة، من غير جداول.</p>
+  <div class="grid-cards" style="margin-bottom:16px">${bigCard('أجهزة اتباعت النهاردة', st.devs)}${bigCard('المفروض عنها', E.fmt(st.due))}${bigCard('دفعات النهاردة', E.fmt(st.pay))}</div>
   <div class="reg"><div class="card entry"><h2 style="margin-top:0">بيعة جديدة</h2>
     <div class="tag">الشركة</div><div class="mchips" style="margin:6px 0 14px">${state.companies.map((c) => `<button type="button" class="mchip ${c.id === co.id ? 'on' : ''}" data-act="reg-co" data-id="${c.id}">${esc(c.name)}</button>`).join('')}</div>
     <div class="tag">الموديل</div><input class="in" style="text-align:start;margin:6px 0" data-ui="rs" data-fk="ui:rs" placeholder="🔍 دوّر على موديل" value="${esc(ui.rs)}" autocomplete="off">
@@ -965,14 +946,13 @@ function viewPayments() {
 function viewHelp() {
   return `<h1>📖 دليل الاستخدام</h1><div class="card guide">
   <h2 style="margin-top:0">الفكرة</h2>
-  <p>كل شركة ليها بنود فلوس بتدفعها عن الأجهزة اللي بتتباع (يافطه، شوب، نقاط، برنامج...). الموقع بيحسب المفروض لكل سطر (الموديل × العدد)، وانت بتكتب اللي وصل فعلًا لكل بند، فيعرفك أنهي بند لسه ماوصلش. وكل دفعة بتسجلها من الشركة بتنقص من إجمالي المستحق عليها.</p>
+  <p>كل شركة ليها بنود فلوس بتدفعها عن الأجهزة اللي بتتباع (يافطه، شوب، نقاط، برنامج...). الموقع بيحسب المفروض لكل سطر (الموديل × العدد)، والشركة بتدفع مبلغ واحد، فانت بتسجله من صفحة الدفعات. وكل دفعة بتسجلها من الشركة بتنقص من إجمالي المستحق عليها.</p>
   <h2>الألوان والرموز</h2>
-  <p><span class="chip s-ok">أخضر</span> تم &nbsp; <span class="chip s-wait">أصفر</span> لسه ماوصلش &nbsp; <span class="chip s-bad">أحمر</span> ناقص أو غلط. العنوان البرتقالي فيه ✎ = عمود بتكتب فيه بإيدك. الكحلي = بيتحسب لوحده. في الأسعار: الخانة الخضرا = بتتجاب من الشركة، والبرتقالي = رقم خاص بالجهاز.</p>
+  <p><span class="chip s-bad">أحمر</span> فيه مشكلة في السطر (موديل أو عدد أو سعر ناقص). العنوان البرتقالي فيه ✎ = عمود بتكتب فيه بإيدك. الكحلي = بيتحسب لوحده. في الأسعار: الخانة الخضرا = بتتجاب من الشركة، والبرتقالي = رقم خاص بالجهاز.</p>
   <h2>الشغل خطوة خطوة</h2>
   <ol>
    <li><a href="#/companies">الشركات</a>: اكتب اسم الشركة وبنودها (لحد 8): اسم البند ونسبته من السعر أو مبلغ ثابت وضريبة لو فيه. وبعدين أضف موديلاتها في <a href="#/prices">الأسعار</a>.</li>
    <li><a href="#/track">التتبع</a>: اختار الشركة، وفي كل بيعة اكتب التاريخ والموديل والعدد. المفروض لكل بند بيتحسب لوحده.</li>
-   <li>لما بند يوصل اكتب المبلغ في «وصل» تحت اسم البند. مظبوط = تم، ما كتبتش = لسه، أقل = ناقص.</li>
    <li><a href="#/payments">الدفعات</a>: سجل كل دفعة من الشركة، و<a href="#/summary">الملخص</a> ينقّصها من المستحق عليها.</li>
   </ol>
   <h2>معادلات الحساب</h2>
