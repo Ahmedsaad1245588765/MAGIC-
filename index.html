@@ -621,12 +621,13 @@ function monthData() {
   const pm = new Map(state.prices.map((p) => [p.id, p]));
   const sel = state.companies.some((c) => c.id === ui.co) ? ui.co : '';
   const companies = state.companies.filter((c) => !sel || c.id === sel).map((c) => {
-    const A = E.offerAlloc(c, state.sales), items = new Map(), missing = [];
+    const A = E.offerAlloc(c, state.sales), items = new Map(), missing = [], sold = [];
     let devs = 0;
     state.sales.filter((x) => x.companyId === c.id && x.priceId && (x.date || '').startsWith(month))
       .sort((a, b) => a.date.localeCompare(b.date)).forEach((x) => {
         const r = E.saleCalc(x, c, pm.get(x.priceId), tol(), A.get(x.id));
         devs += E.n(x.qty);
+        sold.push({ date: x.date, model: pm.get(x.priceId)?.model || 'موديل محذوف', qty: E.n(x.qty), due: E.n(r.due) });
         E.usedWithOffers(c).forEach((i) => {
           const it = r.items[i]; if (!it || it.due === null) return;
           const got = 0; if (!it.due) return;
@@ -637,7 +638,7 @@ function monthData() {
     const rows = [...items.values()].sort((a, b) => a.i - b.i);
     const sum = (k) => rows.reduce((a, t) => a + t[k], 0);
     const paid = state.payments.filter((p) => p.companyId === c.id && (p.date || '').startsWith(month)).reduce((a, p) => a + E.n(p.amount), 0);
-    return { name: c.name, devs, rows, missing, due: sum('due'), got: sum('got'), paid };
+    return { name: c.name, devs, rows, missing, sold, due: sum('due'), got: sum('got'), paid };
   }).filter((c) => c.devs || c.paid);
   return { month, companies, sel };
 }
@@ -655,6 +656,10 @@ function viewReport() {
     <div class="wrap" style="max-height:none"><table class="t"><thead><tr class="r1"><th>البند</th><th>المستحق</th></tr></thead><tbody>
     ${c.rows.map((t) => `<tr><td>${esc(t.name)}</td><td class="num">${E.fmt(t.due)}</td></tr>`).join('')}
     <tr><td><b>الإجمالي</b></td><td class="num"><b>${E.fmt(c.due)}</b></td></tr></tbody></table></div>
+    <h3 style="margin:14px 0 6px">الأجهزة اللي اتباعت</h3>
+    <div class="wrap" style="max-height:none"><table class="t"><thead><tr class="r1"><th>تاريخ البيع</th><th>الموديل</th><th>العدد</th><th>المستحق</th></tr></thead><tbody>
+    ${c.sold.map((x) => `<tr><td>${esc(x.date)}</td><td>${esc(x.model)}</td><td class="num">${esc(x.qty)}</td><td class="num">${E.fmt(x.due)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">مفيش أجهزة اتباعت في الشهر ده.</td></tr>'}
+    <tr><td colspan="2"><b>الإجمالي</b></td><td class="num"><b>${c.devs}</b></td><td class="num"><b>${E.fmt(c.due)}</b></td></tr></tbody></table></div>
     <p class="tag">دفعات ${esc(c.name)} المسجلة في الشهر: <b>${E.fmt(c.paid)}</b> — الناقص (الحوافز − الدفعات): <b>${E.fmt(c.due - c.paid)}</b></p>
 `).join('') || '<div class="card empty" style="margin-top:14px">مفيش بيعات ولا دفعات في الشهر ده.</div>'}
   <div class="note">«الفلوس اللي وصلت في الشهر» = مجموع الدفعات اللي تاريخها جوه الشهر ده (بغض النظر عن بيعة أنهي شهر). «الناقص» فوق = الحوافز المستحقة − دفعات الشهر. الجدول بيعرض المستحق لكل بند.</div>`;
@@ -669,6 +674,8 @@ function downloadReport() {
     lines.push([c.name, 'دفعات الشهر', c.paid.toFixed(2)]);
     lines.push([c.name, 'الناقص (الحوافز − الدفعات)', (c.due - c.paid).toFixed(2)]);
   });
+  lines.push([], ['الشركة', 'تاريخ البيع', 'الموديل', 'العدد', 'المستحق']);
+  companies.forEach((c) => c.sold.forEach((x) => lines.push([c.name, x.date, x.model, x.qty, x.due.toFixed(2)])));
   const csv = '\ufeff' + lines.map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
