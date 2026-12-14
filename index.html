@@ -120,6 +120,9 @@ nav.tabs a.on{box-shadow:0 2px 8px rgba(0,0,0,.18)}
 .shortcut:hover{filter:none;background:#b9d3f0}
 @media (prefers-color-scheme: dark){.shortcut:hover{background:#2c4a73}}
 table.t tbody tr:hover td{background:rgba(47,109,181,.09)}
+/* تنبيه الأسعار الناقصة */
+.warnbar{background:#fff176;color:#3d3200;border:1px solid #d9a400;border-inline-start:6px solid #d9a400;border-radius:10px;padding:10px 14px;margin:10px 0;font-size:14px;font-weight:600}
+.warnbar a{color:#1f4e8c}
 table.t tbody tr.warn td,table.t tbody tr.warn:nth-child(even) td,table.t tbody tr.warn:hover td{background:#fff176!important;color:#3d3200}
 table.t tbody tr.warn .in{background:#ffe97a;color:#3d3200}
 .rcard.warn{background:#fff176;color:#3d3200;border-color:#d9a400}
@@ -562,6 +565,18 @@ function setPath(obj, keys, val) {
 }
 const companyList = () => state.companies;
 const coName = (id) => state.companies.find((c) => c.id === id)?.name || '—';
+function priceWarn(sales, withCompany) {
+  const pm = new Map(state.prices.map((p) => [p.id, p])), cm = new Map(state.companies.map((c) => [c.id, c])), miss = new Map();
+  for (const x of sales) {
+    const m = pm.get(x.priceId);
+    if (!m || (+m.sellPrice > 0 && +m.companyPrice > 0)) continue;
+    const e = miss.get(m.id) || { name: (withCompany && cm.get(m.companyId) ? cm.get(m.companyId).name + ' - ' : '') + m.model, qty: 0 };
+    e.qty += E.n(x.qty); miss.set(m.id, e);
+  }
+  if (!miss.size) return '';
+  const list = [...miss.values()], devs = list.reduce((a, e) => a + e.qty, 0);
+  return `<div class="warnbar">⚠ ${list.length === 1 ? 'فيه موديل واحد' : 'فيه ' + list.length + ' موديلات'} اتباعت (${devs} ${devs === 1 ? 'جهاز' : 'أجهزة'}) من غير سعر في قائمة الأسعار: ${list.map((e) => `<b>${esc(e.name)}</b> (${e.qty})`).join('، ')}. ضيف السعر من صفحة <a href="#/prices">الأسعار</a>.</div>`;
+}
 const chip = (kind, text) => (text ? `<span class="chip ${kindCls[kind] || ''}">${esc(text)}</span>` : '');
 const bigCard = (l, v) => `<div class="card big"><div class="lbl">${l}</div><div class="val">${v}</div></div>`;
 
@@ -742,6 +757,7 @@ function viewTrack(cid) {
     <span class="tag">${rows.length} من ${all.length} سطر</span>
   </div>
   ${(company.offers || []).slice(0, E.MAX_OFFERS).map((o, i) => (E.isNum(o.amount) && o.from && o.to ? offerStats(company, o, i) : '')).join('')}
+  ${priceWarn(state.sales.filter((x) => x.companyId === cid), false)}
   ${!prices.length ? `<div class="note">مفيش موديلات للشركة دي. ضيفها من صفحة <a href="#/prices">الأسعار</a> الأول.</div>` : ''}
   ${!used.length ? `<div class="note">الشركة دي مفيهاش بنود. ضيف بنودها من صفحة <a href="#/companies">الشركات</a>.</div>` : ''}
   <div class="wrap"><table class="t">
@@ -857,7 +873,7 @@ function viewRegister() {
     ${preview}${pr ? ratesBlock(co, pr) : ''}<button class="btn big-btn" data-act="reg-save" ${pr ? '' : 'disabled'}>✔ سجّل البيعة</button>
     <button type="button" class="btn sec" style="width:100%;margin-top:10px" data-act="toggle-offers">🎁 ${ui.showOffers ? 'إخفاء العروض' : `العروض المؤقتة لـ ${esc(co.name)}`}</button>${ui.showOffers ? offersBlock(co) : ''}
     ${pays ? `<h2>آخر الدفعات</h2><div class="pays">${pays}</div>` : ''}</div>
-  <div><h2 style="margin-top:0">آخر البيعات</h2><div class="rlist">${recent}</div></div></div>
+  <div>${priceWarn(state.sales, true)}<h2 style="margin-top:0">آخر البيعات</h2><div class="rlist">${recent}</div></div></div>
   <button class="fab" data-act="pay-open">💰 دفعة</button>${modal}`;
 }
 
