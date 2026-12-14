@@ -629,7 +629,8 @@ function viewSummary() {
 function monthData() {
   const month = ui.month || today().slice(0, 7);
   const pm = new Map(state.prices.map((p) => [p.id, p]));
-  const companies = state.companies.map((c) => {
+  const sel = state.companies.some((c) => c.id === ui.co) ? ui.co : '';
+  const companies = state.companies.filter((c) => !sel || c.id === sel).map((c) => {
     const A = E.offerAlloc(c, state.sales), items = new Map(), missing = [];
     let devs = 0;
     state.sales.filter((x) => x.companyId === c.id && x.priceId && (x.date || '').startsWith(month))
@@ -649,40 +650,43 @@ function monthData() {
     const paid = state.payments.filter((p) => p.companyId === c.id && (p.date || '').startsWith(month)).reduce((a, p) => a + E.n(p.amount), 0);
     return { name: c.name, devs, rows, missing, due: sum('due'), got: sum('got'), paid };
   }).filter((c) => c.devs || c.paid);
-  return { month, companies };
+  return { month, companies, sel };
 }
 
 function viewReport() {
-  const { month, companies } = monthData();
+  const { month, companies, sel } = monthData();
   const sum = (k) => companies.reduce((a, c) => a + c[k], 0);
-  return `<h1>🧾 تقرير شهر ${esc(month)}</h1>
+  const selName = state.companies.find((c) => c.id === sel)?.name;
+  return `<h1>🧾 تقرير شهر ${esc(month)}${selName ? ' — ' + esc(selName) : ''}</h1>
   <div class="toolbar"><label class="field">الشهر<input class="in" type="month" data-ui="month" data-fk="ui:month" value="${esc(month)}" style="min-width:180px"></label>
+    <label class="field">الشركة<select class="in" data-ui="co" data-fk="ui:co" style="min-width:180px"><option value="">كل الشركات</option>${state.companies.map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
     <span class="grow"></span><button class="btn" data-act="print">🖨 طباعة / PDF</button><button class="btn sec" data-act="csv">⬇ ملف Excel</button></div>
-  <div class="grid-cards">${bigCard('أجهزة اتباعت', sum('devs'))}${bigCard('الحوافز المستحقة', E.fmt(sum('due')))}${bigCard('وصل على البنود', E.fmt(sum('got')))}${bigCard('الناقص', E.fmt(sum('due') - sum('got')))}${bigCard('دفعات اتسجلت في الشهر', E.fmt(sum('paid')))}</div>
+  <div class="grid-cards">${bigCard('أجهزة اتباعت', sum('devs'))}${bigCard('الحوافز المستحقة', E.fmt(sum('due')))}${bigCard('الناقص (الحوافز − الدفعات)', E.fmt(sum('due') - sum('paid')))}${bigCard('الفلوس اللي وصلت في الشهر (الدفعات)', E.fmt(sum('paid')))}</div>
   ${companies.map((c) => `<h2>${esc(c.name)} — ${c.devs} جهاز</h2>
     <div class="wrap" style="max-height:none"><table class="t"><thead><tr class="r1"><th>البند</th><th>المستحق</th><th>وصل</th><th>الناقص</th></tr></thead><tbody>
     ${c.rows.map((t) => `<tr><td>${esc(t.name)}</td><td class="num">${E.fmt(t.due)}</td><td class="num">${E.fmt(t.got)}</td><td class="num">${E.fmt(t.due - t.got)}</td></tr>`).join('')}
     <tr><td><b>الإجمالي</b></td><td class="num"><b>${E.fmt(c.due)}</b></td><td class="num"><b>${E.fmt(c.got)}</b></td><td class="num"><b>${E.fmt(c.due - c.got)}</b></td></tr></tbody></table></div>
-    <p class="tag">دفعات ${esc(c.name)} المسجلة في الشهر: <b>${E.fmt(c.paid)}</b></p>
+    <p class="tag">دفعات ${esc(c.name)} المسجلة في الشهر: <b>${E.fmt(c.paid)}</b> — الناقص (الحوافز − الدفعات): <b>${E.fmt(c.due - c.paid)}</b></p>
     ${c.missing.length ? `<div class="wrap" style="max-height:none"><table class="t"><thead><tr class="r1"><th>تاريخ البيع</th><th>الموديل</th><th>العدد</th><th>البند الناقص</th><th>المبلغ الناقص</th></tr></thead><tbody>
     ${c.missing.map((m) => `<tr><td>${esc(m.date)}</td><td>${esc(m.model)}</td><td>${esc(m.qty)}</td><td>${esc(m.item)}</td><td class="num">${E.fmt(m.left)}</td></tr>`).join('')}</tbody></table></div>` : ''}`).join('') || '<div class="card empty" style="margin-top:14px">مفيش بيعات ولا دفعات في الشهر ده.</div>'}
-  <div class="note">«وصل على البنود» = اللي كتبته في خانة «وصل» لبيعات الشهر ده، حتى لو الفلوس وصلت بعده. «دفعات الشهر» = الدفعات اللي تاريخها جوه الشهر.</div>`;
+  <div class="note">«الفلوس اللي وصلت في الشهر» = مجموع الدفعات اللي تاريخها جوه الشهر ده (بغض النظر عن بيعة أنهي شهر). «الناقص» فوق = الحوافز المستحقة − دفعات الشهر. عمود «وصل» في الجدول = اللي كتبته في خانة «وصل» لبيعات الشهر.</div>`;
 }
 
 function downloadReport() {
-  const { month, companies } = monthData();
+  const { month, companies, sel } = monthData();
   const lines = [['الشركة', 'البند', 'المستحق', 'وصل', 'الناقص']];
   companies.forEach((c) => {
     c.rows.forEach((t) => lines.push([c.name, t.name, t.due.toFixed(2), t.got.toFixed(2), (t.due - t.got).toFixed(2)]));
     lines.push([c.name, 'الإجمالي', c.due.toFixed(2), c.got.toFixed(2), (c.due - c.got).toFixed(2)]);
     lines.push([c.name, 'دفعات الشهر', '', c.paid.toFixed(2), '']);
+    lines.push([c.name, 'الناقص (الحوافز − الدفعات)', '', '', (c.due - c.paid).toFixed(2)]);
   });
   lines.push([], ['الشركة', 'تاريخ البيع', 'الموديل', 'العدد', 'البند الناقص', 'المبلغ الناقص']);
   companies.forEach((c) => c.missing.forEach((m) => lines.push([c.name, m.date, m.model, m.qty, m.item, m.left.toFixed(2)])));
   const csv = '\ufeff' + lines.map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = `report-${month}.csv`; a.click();
+  a.download = `report-${month}${sel && companies[0] ? '-' + companies[0].name : ''}.csv`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
