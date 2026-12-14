@@ -120,6 +120,9 @@ nav.tabs a.on{box-shadow:0 2px 8px rgba(0,0,0,.18)}
 .shortcut:hover{filter:none;background:#b9d3f0}
 @media (prefers-color-scheme: dark){.shortcut:hover{background:#2c4a73}}
 table.t tbody tr:hover td{background:rgba(47,109,181,.09)}
+table.t tbody tr.warn td,table.t tbody tr.warn:nth-child(even) td,table.t tbody tr.warn:hover td{background:#fff176!important;color:#3d3200}
+table.t tbody tr.warn .in{background:#ffe97a;color:#3d3200}
+.rcard.warn{background:#fff176;color:#3d3200;border-color:#d9a400}
 .in{transition:background .15s,box-shadow .15s}
 .in:focus{box-shadow:0 0 0 3px rgba(47,109,181,.28)}
 .bar{height:5px;background:var(--off);border-radius:9px;margin-top:6px;overflow:hidden;min-width:120px}
@@ -717,7 +720,8 @@ function viewTrack(cid) {
     + (s.priceId && !pmap.get(s.priceId) ? `<option value="${esc(s.priceId)}" selected>(موديل محذوف)</option>` : '');
   const th1 = used.map((it) => `<th class="item">${esc(E.itemName(company, it))}</th>`).join('');
   const th2 = used.map(() => '<th class="sub">الإجمالي</th>').join('');
-  const body = rows.map(({ s, i, c }) => `<tr>
+  const noPrice = (p) => !!p && (!(+p.sellPrice > 0) || !(+p.companyPrice > 0));
+  const body = rows.map(({ s, i, c }) => `<tr${noPrice(pmap.get(s.priceId)) ? ' class="warn" title="الموديل ده ناقصه سعر في قائمة الأسعار"' : ''}>
     <td class="tag">${i + 1}</td>
     <td>${fld({ col: 'sales', id: s.id, path: 'date', type: 'date', value: s.date, cls: 'w-date' })}</td>
     <td><select class="in w-model" data-col="sales" data-id="${s.id}" data-path="priceId" data-type="text" data-fk="sales:${s.id}:priceId">${opt(s)}</select></td>
@@ -830,7 +834,7 @@ function viewRegister() {
     const m = pm.get(s.priceId), r = E.saleCalc(s, c, m, tol(), AM.get(c.id).get(s.id));
     const chips = E.usedWithOffers(c).map((it) => { const x = r.items[it]; if (!x || x.due === null) return ''; const nm = esc(E.itemName(c, it));
       return `<span class="chip">${nm} ${E.fmtShort(x.due)}</span>`; }).join('');
-    return `<div class="rcard ${r.statusKind}"><div class="rtop"><div><b>${esc(m?.model || 'موديل محذوف')}</b><small>${esc(c.name)}</small><small>${esc(s.date || '')}</small></div>
+    return `<div class="rcard ${r.statusKind}${m && (!(+m.sellPrice > 0) || !(+m.companyPrice > 0)) ? ' warn' : ''}"><div class="rtop"><div><b>${esc(m?.model || 'موديل محذوف')}</b><small>${esc(c.name)}</small><small>${esc(s.date || '')}</small></div>
       <div class="rqty">×${esc(s.qty ?? '')}</div><button class="x" title="حذف" data-act="del-sale" data-id="${s.id}">✕</button></div>
       <div class="rchips">${chips}</div><div class="rfoot">${r.status ? chip(r.statusKind, r.status) : ''}<span class="tag">المفروض ${E.fmt(r.due)}</span></div></div>`;
   }).join('') || '<div class="card empty">لسه مفيش بيعات. سجّل أول بيعة من الشمال.</div>';
