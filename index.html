@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>متابعة مستحقات الشركات</title>
 <meta name="theme-color" content="#1F3A5F">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231F3A5F'/%3E%3Cpath d='M8 21l5-6 4 4 7-9' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -165,6 +165,72 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offse
 .pay-ov{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}.ov-bg{position:absolute;inset:0;background:rgba(10,16,26,.55)}
 .modal{position:relative;width:100%;max-width:400px;display:flex;flex-direction:column;gap:10px}
 @media (max-width:820px){.reg{grid-template-columns:1fr}.entry{position:static}}
+
+/* ===== تظبيط الموبايل ===== */
+@media (max-width:640px){
+  html{-webkit-text-size-adjust:100%}
+  body{font-size:14.5px}
+  header.top{padding-top:env(safe-area-inset-top)}
+  .top-in{padding:8px 10px;gap:4px 10px}
+  .brand{order:1;font-size:17px}
+  .who{order:2;margin-inline-start:auto;font-size:11.5px;max-width:62%;overflow:hidden}
+  .who span,.who .em{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:120px;display:inline-block}
+  nav.tabs{order:3;flex:1 1 100%;gap:6px;padding:2px 0 4px;-webkit-overflow-scrolling:touch}
+  nav.tabs a{padding:8px 13px;font-size:14px;background:rgba(255,255,255,.08)}
+  nav.tabs a.on{background:#fff}
+  main{padding:12px 10px calc(84px + env(safe-area-inset-bottom))}
+  h1{font-size:19px;line-height:1.35}
+  h2{font-size:16px;margin:20px 0 8px}
+  .sub{font-size:13px;margin-bottom:12px}
+  /* كل الحقول 16px عشان الآيفون ما يعملش zoom */
+  .in,select.in,input,select,textarea{font-size:16px}
+  .in{padding:8px 8px;min-height:40px}
+  .in.w-date{min-width:128px}.in.w-model{min-width:150px}.in.w-qty{min-width:60px}.in.w-name{min-width:120px}
+  /* الكروت */
+  .grid-cards{grid-template-columns:1fr 1fr;gap:8px}
+  .card{padding:11px 12px;border-radius:12px}
+  .big .lbl{font-size:12px;line-height:1.35}
+  .big .val{font-size:19px}
+  .shortcut{padding:12px 8px;font-size:14px}
+  /* الشريط العلوي للصفحات */
+  .toolbar{gap:8px}
+  .toolbar h1{flex:1 1 100%}
+  .toolbar .grow{display:none}
+  .toolbar .btn,.toolbar .in,.toolbar select,.toolbar .field{flex:1 1 calc(50% - 8px)}
+  .toolbar .field{min-width:0}
+  .toolbar .field .in,.field .in{min-width:0!important;width:100%}
+  .btn{padding:10px 14px;min-height:42px}
+  .x{padding:8px 12px;font-size:18px}
+  .chips a,.mchip{padding:8px 14px}
+  .inline{gap:8px}.inline .field{flex:1 1 calc(50% - 8px)}
+  /* الجداول: سكرول أفقي ناعم وارتفاع مناسب */
+  .wrap{max-height:68vh;-webkit-overflow-scrolling:touch;border-radius:10px}
+  table.t{font-size:13px}
+  table.t th,table.t td{padding:6px 7px}
+  .wrap::after{content:'';display:block}
+  /* التسجيل */
+  .reg{gap:12px}
+  .stepper button{width:48px;height:48px}.stepper .in{height:48px}
+  .mchips.scroll{max-height:170px}
+  .pv-total{font-size:21px}
+  .rcard{padding:10px 12px}
+  .rtop b{font-size:15px}
+  .rfoot{flex-wrap:wrap}
+  /* زرار الدفعة العائم */
+  .fab{left:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:12px 18px;font-size:15px}
+  #toasts{bottom:calc(74px + env(safe-area-inset-bottom))}
+  /* نوافذ */
+  .pay-ov{padding:10px;align-items:flex-end}
+  .modal{max-width:none;border-radius:16px 16px 12px 12px}
+  /* تنبيه الأسعار */
+  .warnbar{font-size:13px;padding:9px 11px}
+  .note{font-size:13px;padding:9px 11px}
+  .login{margin:4vh auto}
+}
+@media (max-width:380px){
+  .grid-cards{grid-template-columns:1fr}
+  .toolbar .btn,.toolbar .in,.toolbar select,.toolbar .field,.inline .field{flex:1 1 100%}
+}
 </style>
 </head>
 <body>
