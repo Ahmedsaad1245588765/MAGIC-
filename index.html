@@ -698,7 +698,6 @@ function viewTrack(cid) {
   const q = ui.q.trim().toLowerCase();
   const rows = all.filter(({ s, c }) => {
     if (q && !(pmap.get(s.priceId)?.model || '').toLowerCase().includes(q)) return false;
-    if (ui.st === 'bad') return c.statusKind === 'bad';
     return true;
   });
   const opt = (s) => `<option value=""></option>` + prices.map((p) => `<option value="${p.id}" ${p.id === s.priceId ? 'selected' : ''}>${esc(p.model)}</option>`).join('')
@@ -710,7 +709,6 @@ function viewTrack(cid) {
     <td>${fld({ col: 'sales', id: s.id, path: 'date', type: 'date', value: s.date, cls: 'w-date' })}</td>
     <td><select class="in w-model" data-col="sales" data-id="${s.id}" data-path="priceId" data-type="text" data-fk="sales:${s.id}:priceId">${opt(s)}</select></td>
     <td>${fld({ col: 'sales', id: s.id, path: 'qty', type: 'num', value: s.qty, cls: 'w-qty' })}</td>
-    <td class="statuscell">${c.status ? chip(c.statusKind, c.status) : ''}</td>
     <td class="num">${E.fmt(c.due)}</td>
     ${used.map((it) => { const x = c.items[it]; return `<td class="num">${x.due === null ? '' : E.fmt(x.due)}</td>`; }).join('')}
     <td><button class="x" title="حذف السطر" data-act="del-sale" data-id="${s.id}">✕</button></td></tr>`).join('');
@@ -724,8 +722,6 @@ function viewTrack(cid) {
   <div class="toolbar">
     <button class="btn" data-act="add-sale" data-id="${cid}">➕ سطر بيع جديد</button>
     <input class="in" style="max-width:200px;text-align:start" data-ui="q" data-fk="ui:q" placeholder="🔍 دوّر على موديل" value="${esc(ui.q)}">
-    <select class="in" style="max-width:190px" data-ui="st" data-fk="ui:st">
-      ${[['all', 'كل السطور'], ['bad', '⚠ فيها مشكلة']].map(([v, l]) => `<option value="${v}" ${ui.st === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <span class="tag">${rows.length} من ${all.length} سطر</span>
   </div>
   ${(company.offers || []).slice(0, E.MAX_OFFERS).map((o, i) => (E.isNum(o.amount) && o.from && o.to ? offerStats(company, o, i) : '')).join('')}
@@ -733,11 +729,11 @@ function viewTrack(cid) {
   ${!used.length ? `<div class="note">الشركة دي مفيهاش بنود. ضيف بنودها من صفحة <a href="#/companies">الشركات</a>.</div>` : ''}
   <div class="wrap"><table class="t">
    <thead>
-    <tr class="tot r1"><td colspan="5" style="text-align:start">الإجماليات ←</td><td>${E.fmt(tot.due)}</td>${itemTot.map((l) => `<td>${E.fmt(l)}</td>`).join('')}<td></td></tr>
-    <tr class="r2"><th rowspan="2">#</th><th class="inp" rowspan="2">تاريخ البيع ✎</th><th class="inp" rowspan="2">الموديل ✎</th><th class="inp" rowspan="2">العدد ✎</th><th rowspan="2">حالة السطر</th><th rowspan="2">إجمالي المفروض</th>${th1}<th rowspan="2"></th></tr>
+    <tr class="tot r1"><td colspan="4" style="text-align:start">الإجماليات ←</td><td>${E.fmt(tot.due)}</td>${itemTot.map((l) => `<td>${E.fmt(l)}</td>`).join('')}<td></td></tr>
+    <tr class="r2"><th rowspan="2">#</th><th class="inp" rowspan="2">تاريخ البيع ✎</th><th class="inp" rowspan="2">الموديل ✎</th><th class="inp" rowspan="2">العدد ✎</th><th rowspan="2">إجمالي المفروض</th>${th1}<th rowspan="2"></th></tr>
     <tr class="r3">${th2}</tr>
    </thead>
-   <tbody>${body || `<tr><td colspan="${7 + used.length}" class="empty">${all.length ? 'مفيش سطور بتطابق الفلتر.' : 'لسه مفيش سطور. دوس «سطر بيع جديد».'}</td></tr>`}</tbody>
+   <tbody>${body || `<tr><td colspan="${6 + used.length}" class="empty">${all.length ? 'مفيش سطور بتطابق الفلتر.' : 'لسه مفيش سطور. دوس «سطر بيع جديد».'}</td></tr>`}</tbody>
   </table></div>`;
 }
 
