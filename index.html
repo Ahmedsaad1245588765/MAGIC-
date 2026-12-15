@@ -788,7 +788,10 @@ function viewTrack(cid) {
   const pmap = new Map(state.prices.map((p) => [p.id, p]));
   const used = E.usedWithOffers(company);
   const A = E.offerAlloc(company, state.sales);
-  const all = state.sales.filter((s) => s.companyId === cid).map((s, i) => ({ s, i, c: E.saleCalc(s, company, pmap.get(s.priceId), tol(), A.get(s.id)) }));
+  const all = state.sales.filter((s) => s.companyId === cid)
+    .map((s, k) => ({ s, k }))
+    .sort((a, b) => { const da = a.s.date || '9999-99-99', db = b.s.date || '9999-99-99'; return da < db ? -1 : da > db ? 1 : a.k - b.k; })
+    .map(({ s }, i) => ({ s, i, c: E.saleCalc(s, company, pmap.get(s.priceId), tol(), A.get(s.id)) }));
   const tot = { due: 0 };
   const itemTot = used.map(() => 0);
   all.forEach(({ c }) => {
