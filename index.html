@@ -799,6 +799,7 @@ function viewTrack(cid) {
     if (q && !(pmap.get(s.priceId)?.model || '').toLowerCase().includes(q)) return false;
     if (ui.td) return s.date === ui.td;
     if (ui.tm) return String(s.date || '').startsWith(ui.tm);
+    if (ui.ty) return String(s.date || '').startsWith(ui.ty + '-');
     return true;
   });
   rows.forEach(({ c }) => {
@@ -828,9 +829,10 @@ function viewTrack(cid) {
   <div class="toolbar">
     <button class="btn" data-act="add-sale" data-id="${cid}">➕ سطر بيع جديد</button>
     <input class="in" style="max-width:200px;text-align:start" data-ui="q" data-fk="ui:q" placeholder="🔍 دوّر على موديل" value="${esc(ui.q)}">
+    <label class="field" style="flex-direction:row;align-items:center;gap:6px">🗓 سنة <select class="in" style="min-width:110px" data-ui="ty" data-fk="ui:ty"><option value="">كل السنين</option>${[...new Set([...all.map(({ s }) => String(s.date || '').slice(0, 4)).filter((y) => /^\d{4}$/.test(y)), ...(ui.ty ? [ui.ty] : [])])].sort().map((y) => `<option value="${y}" ${ui.ty === y ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
     <label class="field" style="flex-direction:row;align-items:center;gap:6px">📅 شهر <input type="month" class="in" style="min-width:150px" data-ui="tm" data-fk="ui:tm" value="${esc(ui.tm || '')}"></label>
     <label class="field" style="flex-direction:row;align-items:center;gap:6px">يوم <input type="date" class="in" style="min-width:150px" data-ui="td" data-fk="ui:td" value="${esc(ui.td || '')}"></label>
-    ${ui.tm || ui.td ? '<button class="btn sec" data-act="clear-dates">✕ كل التواريخ</button>' : ''}
+    ${ui.tm || ui.td || ui.ty ? '<button class="btn sec" data-act="clear-dates">✕ كل التواريخ</button>' : ''}
     <span class="tag">${rows.length} من ${all.length} سطر</span>
   </div>
   ${(company.offers || []).slice(0, E.MAX_OFFERS).map((o, i) => (E.isNum(o.amount) && o.from && o.to ? offerStats(company, o, i) : '')).join('')}
@@ -1249,7 +1251,7 @@ document.addEventListener('click', async (e) => {
     else if (act === 'toggle-offers') { ui.showOffers = !ui.showOffers; render(); }
     else if (act === 'sold-plus' || act === 'sold-minus') countSale(id, b.dataset.pid, act === 'sold-plus' ? 1 : -1);
     else if (act === 'goto-warn') { ui.focusPid = b.dataset.pid; const r = route(); if (r.p === 'track' && r.id === id) focusWarnRow(); else location.hash = '#/track/' + id; }
-    else if (act === 'clear-dates') { ui.tm = ''; ui.td = ''; render(); }
+    else if (act === 'clear-dates') { ui.tm = ''; ui.td = ''; ui.ty = ''; render(); }
     else if (act === 'print') window.print();
     else if (act === 'csv') downloadReport();
     else if (act === 'pay-open') { ui.payOpen = true; render(); }
