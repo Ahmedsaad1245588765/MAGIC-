@@ -412,7 +412,7 @@ const { DEFAULT_TOLERANCE } = Engine;
 // طبقة التخزين: Firebase (Auth + Firestore) أو وضع تجريبي بـ localStorage بنفس الواجهة
 
 const COLS = ['companies', 'prices', 'sales', 'payments'];
-const state = { companies: [], prices: [], sales: [], payments: [], settings: { tolerance: DEFAULT_TOLERANCE }, ready: false, role: 'admin', members: [], error: '' };
+const state = { companies: [], prices: [], sales: [], payments: [], accounts: [], moves: [], entries: [], settings: { tolerance: DEFAULT_TOLERANCE }, ready: false, role: 'admin', members: [], error: '' };
 const mode = isConfigured() ? 'firebase' : 'demo';
 
 const listeners = new Set();
@@ -431,16 +431,16 @@ function demoBackend() {
   let data = { companies: [], prices: [], sales: [], payments: [], settings: { tolerance: DEFAULT_TOLERANCE } };
   try { data = { ...data, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) { /* ignore */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* ignore */ } };
-  const sync = () => { for (const c of COLS) state[c] = data[c].slice().sort(byOrder); state.settings = { tolerance: DEFAULT_TOLERANCE, ...data.settings }; state.ready = true; emit(); };
+  const sync = () => { for (const c of COLS) state[c] = data[c].slice().sort(byOrder); state.settings = { tolerance: DEFAULT_TOLERANCE, ...data.settings }; state.accounts = data.accounts || []; state.moves = data.moves || []; state.entries = data.entries || []; state.ready = true; emit(); };
   return {
     user: { uid: 'demo', email: 'وضع تجريبي (في المتصفح بس)' },
     onUser(cb) { cb(this.user); sync(); },
     async setField(col, id, keys, val) { const i = data[col].findIndex((x) => x.id === id); if (i < 0) return; const c = JSON.parse(JSON.stringify(data[col][i])); setPathG(c, keys, val); data[col][i] = c; save(); sync(); },
-    async add(col, d) { const id = uid(); data[col].push({ ...clean(d), id }); save(); sync(); return id; },
+    async add(col, d) { const id = uid(); (data[col] = data[col] || []).push({ ...clean(d), id }); save(); sync(); return id; },
     async update(col, id, patch) { const i = data[col].findIndex((x) => x.id === id); if (i >= 0) { data[col][i] = { ...data[col][i], ...clean(patch) }; save(); sync(); } },
     async remove(col, ids) { const s = new Set([].concat(ids)); data[col] = data[col].filter((x) => !s.has(x.id)); save(); sync(); },
     async setSettings(patch) { data.settings = { ...data.settings, ...patch }; save(); sync(); },
-    async batchAdd(items) { const ids = []; for (const [col, d] of items) { const id = uid(); ids.push(id); data[col].push({ ...clean(d), id }); } save(); sync(); return ids; },
+    async batchAdd(items) { const ids = []; for (const [col, d] of items) { const id = uid(); ids.push(id); (data[col] = data[col] || []).push({ ...clean(d), id }); } save(); sync(); return ids; },
     async signOut() { /* لا شيء */ },
     reset() { data = { companies: [], prices: [], sales: [], payments: [], settings: { tolerance: DEFAULT_TOLERANCE } }; save(); sync(); },
   };
@@ -462,7 +462,7 @@ async function firebaseBackend() {
   const fail = (e) => { console.error(e); state.error = e.code === 'permission-denied' ? 'مش مسموح بقراءة البيانات. راجع قواعد Firestore والـ UID.' : e.message; emit(); };
   const memberRef = (email) => fsM.doc(db, 'users', owner, 'members', email);
   let memberUnsub = null;
-  const clear = () => { stop(); uidNow = null; for (const c of COLS) state[c] = []; state.members = []; state.ready = false; state.error = ''; };
+  const clear = () => { stop(); uidNow = null; for (const c of COLS) state[c] = []; state.members = []; state.accounts = []; state.moves = []; state.entries = []; state.ready = false; state.error = ''; };
   // صاحب البيانات مدير على طول، وغيره لازم يكون متضاف في قايمة المستخدمين
   function open(role) {
     state.role = role; uidNow = owner; listen();
@@ -486,6 +486,8 @@ async function firebaseBackend() {
     for (const c of COLS) {
       unsubs.push(fsM.onSnapshot(colRef(c), (snap) => { state[c] = snap.docs.map((d) => ({ ...d.data(), id: d.id })).sort(byOrder); markReady(c); }, fail));
     }
+    // الحسابات والحركات: للمدير بس
+    if (state.role === 'admin') for (const c of ['accounts', 'moves', 'entries']) unsubs.push(fsM.onSnapshot(colRef(c), (snap) => { state[c] = snap.docs.map((d) => ({ ...d.data(), id: d.id })); emit(); }, fail));
     unsubs.push(fsM.onSnapshot(fsM.doc(db, 'users', uidNow, 'meta', 'settings'), (d) => { state.settings = { tolerance: DEFAULT_TOLERANCE, ...(d.data() || {}) }; markReady('settings'); }, fail));
   }
   let adder = null; // دخول منفصل في الذاكرة بس، لإضافة المستخدمين
@@ -1085,7 +1087,7 @@ const route = () => { const [, p = 'home', id] = location.hash.replace(/^#\/?/, 
 
 function layout(inner, p) {
   return `<header class="top"><div class="top-in"><div class="brand">📊 مستحقات الشركات</div>
-   <nav class="tabs">${[...NAV, ...(owner && !readOnly() ? [['users', '👥 المستخدمين']] : [])].map(([k, l]) => `<a href="#/${k}" class="${k === p ? 'on' : ''}">${l}</a>`).join('')}</nav>
+   <nav class="tabs">${[...NAV, ...(!readOnly() ? [['expenses', '🧾 المصاريف'], ['accounts', '👤 الحسابات'], ['balances', '💰 الأرصدة']] : []), ...(owner && !readOnly() ? [['users', '👥 المستخدمين']] : [])].map(([k, l]) => `<a href="#/${k}" class="${k === p ? 'on' : ''}">${l}</a>`).join('')}</nav>
    <div class="who"><span>${esc(user?.email || '')}</span>${mode === 'firebase' ? '<button data-act="signout">خروج</button>' : ''}</div></div></header>
    ${mode === 'demo' ? '<div class="banner">⚠ وضع تجريبي: البيانات محفوظة في المتصفح ده بس. حط إعدادات Firebase في firebaseConfig أعلى الملف عشان تتحفظ أونلاين.</div>' : ''}
    ${mode === 'firebase' && !owner ? `<div class="banner">لتفعيل المستخدمين: حط الـ UID ده مكان PUT_YOUR_UID_HERE في الملف: <b dir="ltr">${esc(user?.uid || '')}</b></div>` : ''}
@@ -1106,11 +1108,11 @@ function render() {
   if (state.role === 'none') { $app.innerHTML = gate(`<h1>مش مسموح لك بالدخول</h1><p dir="ltr" style="text-align:center">${esc(user.email || '')}</p><p>اطلب من صاحب الموقع يضيفك.</p>`); return; }
   let { p, id } = route();
   const manage = !!owner && !readOnly();
-  if ((readOnly() && p === 'register') || (p === 'users' && !manage)) p = 'home';
+  if ((readOnly() && ['register', 'expenses', 'accounts', 'balances'].includes(p)) || (p === 'users' && !manage)) p = 'home';
   let inner;
   if (state.error) inner = `<div class="card empty err">${esc(state.error)}</div>`;
   else if (!state.ready) inner = '<p class="loading">جاري تحميل البيانات…</p>';
-  else inner = { home: viewHome, register: viewRegister, summary: viewSummary, payments: viewPayments, prices: viewPrices, companies: viewCompanies, help: viewHelp, report: viewReport, users: viewUsers, track: () => (id ? viewTrack(id) : viewTrackPicker()) }[p]?.() ?? viewHome();
+  else inner = { expenses: viewExpenses, accounts: viewAccounts, balances: viewBalances, home: viewHome, register: viewRegister, summary: viewSummary, payments: viewPayments, prices: viewPrices, companies: viewCompanies, help: viewHelp, report: viewReport, users: viewUsers, track: () => (id ? viewTrack(id) : viewTrackPicker()) }[p]?.() ?? viewHome();
   $app.innerHTML = layout(inner, p);
   if (readOnly()) lockView();
   if (state.ready) enhance(p + (id || ''));
@@ -1314,6 +1316,229 @@ onChange(schedule);
 })();
 
 // للاختبار
+
+/* ---------- الحسابات والأرصدة ---------- */
+const ACC_TYPES = ['عميل', 'مورد', 'أونر', 'مكان فلوس', 'لله', 'إداري'];
+// الإشارة: + يزود اللي لينا، - يزود اللي علينا
+const MOVE_TYPES = { out: ['سند صرف', 1], in: ['سند قبض', -1], sale: ['بيع آجل', 1], buy: ['شراء آجل', -1] };
+let accMsg = '';
+const norm = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const stamp = (v) => String(v || '').replace('T', ' ').slice(0, 19);
+const nowLocal = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+const money = (n) => (Math.round(n * 100) / 100).toLocaleString('en-US');
+const side = (n) => (n > 0 ? 'لينا' : n < 0 ? 'علينا' : 'خالص');
+const movesOf = (a) => state.moves.filter((m) => m.accountId === a.id && stamp(m.at) > stamp(a.asOf));
+const balanceOf = (a) => movesOf(a).reduce((t, m) => t + MOVE_TYPES[m.type][1] * m.amount, +a.opening || 0);
+const opts = (list) => list.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+const table = (head, rows) => `<div style="overflow-x:auto"><table><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows || `<tr><td colspan="${head.length}">لسه مفيش</td></tr>`}</table></div>`;
+const byName = () => [...state.accounts].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+
+function viewAccounts() {
+  return `<div class="card"><h2>إضافة حساب</h2><form id="accForm">
+    <label class="field">الاسم (زي ما هو في السيستم بالظبط)<input class="in" name="name" required></label>
+    <label class="field">النوع<select class="in" name="type">${opts(ACC_TYPES.map((t) => [t, t]))}</select></label>
+    <label class="field">رصيد البداية<input class="in" name="opening" type="number" step="any" min="0" value="0"></label>
+    <label class="field">ليه ولا عليه؟<select class="in" name="sign">${opts([['1', 'لينا عنده (عليه)'], ['-1', 'علينا ليه (ليه)']])}</select></label>
+    <label class="field">تاريخ ووقت الرصيد<input class="in" name="asOf" type="datetime-local" value="${nowLocal()}" required></label>
+    <button class="btn">إضافة</button></form></div>
+    <div class="card">${table(['الاسم', 'النوع', 'رصيد البداية', 'من تاريخ', ''], byName().map((a) => `<tr><td>${esc(a.name)}</td><td>${esc(a.type)}</td><td>${money(Math.abs(a.opening))} ${side(+a.opening)}</td><td dir="ltr">${esc(stamp(a.asOf))}</td><td><button class="btn sec" data-acc-del="${a.id}">حذف</button></td></tr>`).join(''))}</div>`;
+}
+
+function viewBalances() {
+  const list = byName().map((a) => ({ a, b: balanceOf(a) }));
+  const sum = (s) => money(Math.abs(list.filter((x) => Math.sign(x.b) === s).reduce((t, x) => t + x.b, 0)));
+  return `<div class="card"><h2>الأرصدة الحالية</h2><p>إجمالي لينا: <b>${sum(1)}</b> — إجمالي علينا: <b>${sum(-1)}</b></p>
+    ${table(['الاسم', 'النوع', 'الرصيد الآن', 'لينا / علينا'], list.map(({ a, b }) => `<tr><td>${esc(a.name)}</td><td>${esc(a.type)}</td><td><b>${money(Math.abs(b))}</b></td><td>${side(b)}</td></tr>`).join(''))}</div>
+    <div class="card"><h2>رفع ملف من السيستم</h2><form id="upForm">
+    <label class="field">نوع الملف<select class="in" name="type">${opts([['in', 'سند قبض'], ['out', 'سند صرف']])}</select></label>
+    <label class="field">ملف Excel أو CSV<input class="in" name="file" type="file" accept=".xls,.xlsx,.csv" required></label>
+    <button class="btn">رفع</button></form><p style="white-space:pre-line">${esc(accMsg)}</p></div>
+    <div class="card"><h2>حركة يدوي (آجل أو تصحيح)</h2><form id="moveForm">
+    <label class="field">الحساب<select class="in" name="accountId" required>${opts(byName().map((a) => [a.id, a.name]))}</select></label>
+    <label class="field">النوع<select class="in" name="type">${opts(Object.entries(MOVE_TYPES).map(([k, v]) => [k, v[0]]))}</select></label>
+    <label class="field">المبلغ<input class="in" name="amount" type="number" step="any" min="0.01" required></label>
+    <label class="field">التاريخ والوقت<input class="in" name="at" type="datetime-local" value="${nowLocal()}" required></label>
+    <button class="btn">تسجيل</button></form></div>`;
+}
+
+async function readSheet(file) {
+  if (!window.XLSX) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = ok; s.onerror = () => no(new Error('مقدرتش أحمل قارئ الإكسل، راجع النت')); document.head.appendChild(s); });
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let wb;
+  if ((buf[0] === 0x50 && buf[1] === 0x4b) || (buf[0] === 0xd0 && buf[1] === 0xcf)) wb = XLSX.read(buf, { type: 'array', cellDates: true });
+  else {
+    let text; try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { text = new TextDecoder('windows-1256').decode(buf); }
+    wb = XLSX.read(text, { type: 'string', raw: true });
+  }
+  return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+}
+const cellDate = (v) => (v instanceof Date ? new Date(v - v.getTimezoneOffset() * 60000 + 500).toISOString().slice(0, 19).replace('T', ' ') : stamp(v));
+
+const FILE_TYPES = { out: 'سند صرف', in: 'سند قبض', buy: 'مشتريات', exp: 'صادر مصاريف' };
+const HEADS = {
+  name: ['اسم العميل', 'اسم المورد', 'المورد', 'العميل', 'البيان'],
+  amount: ['المبلغ', 'اجمالي الفاتورة', 'الاجمالي', 'الإجمالي', 'اجمالي', 'الصافي', 'سعر الشراء'],
+  at: ['التاريخ', 'تاريخ الفاتورة'], note: ['الملاحظات', 'ملاحظات'],
+};
+let impMsg = '', draft = '', draftType = 'out', month = '';
+
+async function saveItems(type, items) {
+  const accs = new Map(state.accounts.map((a) => [norm(a.name), a.id]));
+  const fresh = (list, keyOf) => { const have = new Map(); for (const x of list) have.set(keyOf(x), (have.get(keyOf(x)) || 0) + 1); return (x) => { const k = keyOf(x), n = have.get(k) || 0; if (n) have.set(k, n - 1); return !n; }; };
+  const newEntry = fresh(state.entries, (x) => [x.type, norm(x.name), +x.amount, stamp(x.at)].join('|'));
+  const newMove = fresh(state.moves, (x) => [x.accountId, x.type, +x.amount, stamp(x.at)].join('|'));
+  const add = []; let n = 0;
+  for (const it of items) {
+    if (newEntry({ type, ...it })) { add.push(['entries', { type, ...it }]); n++; }
+    const accountId = accs.get(norm(it.name));
+    if (accountId && (type === 'in' || type === 'out')) { const m = { accountId, type, amount: it.amount, at: it.at }; if (newMove(m)) add.push(['moves', m]); }
+  }
+  for (let i = 0; i < add.length; i += 400) await api.batchAdd(add.slice(i, i + 400));
+  return `${FILE_TYPES[type]}: اتسجل ${n} من ${items.length} (الإجمالي في الملف ${money(items.reduce((t, x) => t + x.amount, 0))})`;
+}
+
+async function importFile(file, type) {
+  const rows = await readSheet(file);
+  const find = (r, k) => HEADS[k].map((h) => r.findIndex((c) => norm(c) === norm(h))).find((i) => i >= 0) ?? -1;
+  const h = rows.findIndex((r) => ['name', 'amount', 'at'].every((k) => find(r, k) >= 0));
+  if (h < 0) throw new Error(`ملقتش أعمدة الاسم والمبلغ والتاريخ في ${file.name}`);
+  const c = { name: find(rows[h], 'name'), amount: find(rows[h], 'amount'), at: find(rows[h], 'at'), note: find(rows[h], 'note') };
+  const items = []; let bad = 0;
+  for (const r of rows.slice(h + 1)) {
+    if (!String(r[c.name]).trim()) continue;
+    if (type === 'buy' && r.some((x) => /^[اأآ]جل$/.test(norm(x)))) continue;
+    const amount = Number(String(r[c.amount]).replace(/,/g, '')), at = cellDate(r[c.at]);
+    if (!(amount > 0) || !/^\d{4}-\d\d-\d\d \d\d:\d\d/.test(at)) { bad++; continue; }
+    items.push({ name: String(r[c.name]).trim(), amount, at, note: c.note < 0 ? '' : String(r[c.note]).trim() });
+  }
+  return (await saveItems(type, items)) + (bad ? `، و${bad} سطر ما اتقراش` : '');
+}
+
+/* قراءة الصور (OCR) — النتيجة لازم تتراجع قبل الحفظ */
+async function readImage(file) {
+  if (!window.Tesseract) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload = ok; s.onerror = () => no(new Error('مقدرتش أحمل قارئ الصور')); document.head.appendChild(s); });
+  const img = await createImageBitmap(file), cv = document.createElement('canvas');
+  cv.width = img.width * 2; cv.height = img.height * 2; cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+  const { data } = await Tesseract.recognize(cv, 'ara+eng');
+  return arDigits(data.text).split('\n').map((line) => {
+    const at = line.match(/\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?/), amount = line.match(/(\d[\d,]*)\.0(?![\d:])/g);
+    if (!at || !amount) return '';
+    let name = line.replace(at[0], '').replace(/\.0(?=\s|$)/, '.0 ');
+    for (const x of amount) name = name.replace(x, '');
+    name = name.replace(/gadd|الدرج|\.0\b|[|\[\]_]/gi, '').replace(/(^|\s)[01](?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+    return `${name} | ${amount[0].replace(/,|\.0$/g, '')} | ${at[0]}`;
+  }).filter(Boolean).join('\n');
+}
+
+async function handleFiles(files, type) {
+  impMsg = 'جاري القراءة…'; render();
+  const out = [];
+  for (const f of files) {
+    try {
+      if (f.type.startsWith('image/')) { const t = await readImage(f); draftType = type; draft = [draft, t].filter(Boolean).join('\n'); out.push(t ? `${f.name}: راجع السطور تحت وبعدين احفظ` : `${f.name}: مقدرتش أقرا منها حاجة`); }
+      else out.push(await importFile(f, type));
+    } catch (err) { out.push(err.message); }
+  }
+  impMsg = out.join('\n'); render();
+}
+
+/* ---------- التصنيف والمطابقة ---------- */
+const shiftDay = (at) => new Date(Date.parse(stamp(at).replace(' ', 'T') + 'Z') - 3 * 3600e3).toISOString().slice(0, 10);
+const REVIEW = 'محتاج تصنيف', SKIP = 'مش مصروف';
+function classify() {
+  const key = (x) => shiftDay(x.at) + '|' + x.amount;
+  const count = (t) => { const m = new Map(); for (const x of state.entries) if (x.type === t) m.set(key(x), (m.get(key(x)) || 0) + 1); return m; };
+  const ins = count('in'), outs = count('out'), buys = count('buy');
+  const accs = new Map(state.accounts.map((a) => [norm(a.name), a]));
+  const res = [];
+  for (const x of state.entries) {
+    if (x.type === 'in') continue;
+    const k = key(x), acc = accs.get(norm(x.name)), note = norm(x.note);
+    let cat;
+    if (x.type === 'exp') cat = 'إدارية وعامة';
+    else if (x.type === 'buy') continue;
+    else if (/^0000/.test(x.name) || acc?.type === 'لله') cat = 'لله';
+    else if (ins.get(k)) cat = outs.get(k) <= ins.get(k) ? SKIP : REVIEW;
+    else if (buys.get(k)) cat = outs.get(k) <= buys.get(k) ? 'فواتير' : REVIEW;
+    else if (/eksswar|اكسسوار/i.test(x.name)) cat = /هدي|عجز/.test(note) ? 'هدايا وعجز' : REVIEW;
+    else if (acc?.type === 'أونر') cat = /شخصي/.test(note) ? 'مسحوبات ' + acc.name : /مورد/.test(note) ? 'فواتير' : REVIEW;
+    else if (acc?.type === 'إداري') cat = 'إدارية وعامة';
+    else if (acc?.type === 'عميل' || acc?.type === 'مكان فلوس') cat = SKIP;
+    else cat = 'فواتير';
+    res.push({ ...x, cat: x.cat || cat });
+  }
+  // مشتريات نقدي ملهاش سند صرف بنفس القيمة: تتحسب مرة واحدة
+  const used = new Map(outs);
+  for (const x of state.entries) if (x.type === 'buy') { const k = key(x); if (used.get(k) > 0) used.set(k, used.get(k) - 1); else res.push({ ...x, cat: x.cat || 'فواتير' }); }
+  return res;
+}
+
+function viewExpenses() {
+  const all = classify(), months = [...new Set(all.map((x) => shiftDay(x.at).slice(0, 7)))].sort().reverse();
+  if (!months.includes(month)) month = months[0] || '';
+  const list = all.filter((x) => shiftDay(x.at).startsWith(month)).sort((a, b) => (b.cat === REVIEW) - (a.cat === REVIEW) || stamp(b.at).localeCompare(stamp(a.at)));
+  const cats = [...new Set(['فواتير', 'إدارية وعامة', ...state.accounts.filter((a) => a.type === 'أونر').map((a) => 'مسحوبات ' + a.name), 'لله', 'هدايا وعجز', 'مرتبات', SKIP, REVIEW])];
+  const sum = (c) => list.filter((x) => x.cat === c).reduce((t, x) => t + x.amount, 0);
+  const total = list.filter((x) => x.cat !== SKIP && x.cat !== REVIEW).reduce((t, x) => t + x.amount, 0);
+  return `<div class="card"><h2>رفع ملفات اليومية</h2>
+    <label class="field">نوع الملفات<select class="in" id="dropType">${Object.entries(FILE_TYPES).map(([k, v]) => `<option value="${k}" ${k === draftType ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label id="drop" style="display:block;border:2px dashed currentColor;border-radius:12px;padding:28px;text-align:center;cursor:pointer;margin:10px 0">⬇ اسحب صور أو ملفات Excel / CSV هنا، أو دوس للاختيار<input id="dropInput" type="file" multiple accept="image/*,.xls,.xlsx,.csv" hidden></label>
+    <p style="white-space:pre-line">${esc(impMsg)}</p>
+    ${draft ? `<p>راجع (الاسم | المبلغ | التاريخ). ${draft.split('\n').length} سطر — قارن العدد والإجمالي بالسيستم.</p><textarea class="in" id="draft" rows="10" style="width:100%">${esc(draft)}</textarea><button class="btn" data-exp="save">حفظ السطور</button> <button class="btn sec" data-exp="cancel">إلغاء</button>` : ''}</div>
+    <div class="card"><h2>المصاريف</h2><label class="field">الشهر<select class="in" id="month">${months.map((m) => `<option ${m === month ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+    <p>إجمالي المصاريف: <b>${money(total)}</b></p>${table(['البند', 'الإجمالي'], cats.filter(sum).map((c) => `<tr><td>${esc(c)}</td><td><b>${money(sum(c))}</b></td></tr>`).join(''))}</div>
+    <div class="card"><h2>التفاصيل</h2>${table(['التاريخ', 'الاسم / البيان', 'المبلغ', 'البند', ''], list.map((x) => `<tr><td dir="ltr">${esc(stamp(x.at).slice(0, 16))}</td><td>${esc(x.name)}</td><td>${money(x.amount)}</td><td><select class="in" data-ent="${x.id}">${cats.map((c) => `<option ${c === x.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></td><td><button class="btn sec" data-ent-del="${x.id}">حذف</button></td></tr>`).join(''))}</div>`;
+}
+
+document.addEventListener('dragover', (e) => { if (e.target.closest?.('#drop')) e.preventDefault(); });
+document.addEventListener('drop', (e) => { if (!e.target.closest?.('#drop')) return; e.preventDefault(); handleFiles([...e.dataTransfer.files], document.getElementById('dropType').value); });
+document.addEventListener('input', (e) => { if (e.target.id === 'draft') draft = e.target.value; });
+document.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (t.id === 'dropInput') handleFiles([...t.files], document.getElementById('dropType').value);
+  else if (t.id === 'dropType') draftType = t.value;
+  else if (t.id === 'month') { month = t.value; t.blur(); render(); }
+  else if (t.dataset.ent) { t.blur(); try { await api.update('entries', t.dataset.ent, { cat: t.value }); } catch (err) { alert(err.message); } }
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-exp],[data-ent-del]'); if (!b) return;
+  try {
+    if (b.dataset.entDel) { if (confirm('تحذف الحركة من المصاريف؟ (رصيد الحساب مش هيتغير)')) await api.remove('entries', [b.dataset.entDel]); return; }
+    if (b.dataset.exp === 'save') {
+      const lines = draft.split('\n').filter((l) => l.trim());
+      const items = lines.map((l) => { const [name, amount, at] = l.split('|').map((v) => (v || '').trim()); return { name, amount: Number(arDigits(amount || '')), at: stamp(at), note: '' }; });
+      const wrong = items.findIndex((x) => !x.name || !(x.amount > 0) || !/^\d{4}-\d\d-\d\d \d\d:\d\d/.test(x.at));
+      if (wrong >= 0) return alert('راجع السطر ده: ' + lines[wrong]);
+      b.disabled = true; impMsg = await saveItems(draftType, items);
+    }
+    draft = ''; render();
+  } catch (err) { alert(err.message); b.disabled = false; }
+});
+
+document.addEventListener('submit', async (e) => {
+  const f = e.target; if (!['accForm', 'upForm', 'moveForm'].includes(f.id)) return;
+  e.preventDefault();
+  const d = new FormData(f), btn = e.submitter; btn.disabled = true;
+  try {
+    if (f.id === 'accForm') {
+      const name = String(d.get('name')).trim();
+      if (state.accounts.some((a) => norm(a.name) === norm(name))) throw new Error('الاسم ده متضاف قبل كده');
+      await api.add('accounts', { name, type: d.get('type'), opening: Number(d.get('opening')) * Number(d.get('sign')), asOf: stamp(d.get('asOf')) + ':00' });
+      toast('اتضاف الحساب ✓');
+    } else if (f.id === 'moveForm') {
+      await api.add('moves', { accountId: d.get('accountId'), type: d.get('type'), amount: Number(d.get('amount')), at: stamp(d.get('at')) + ':00' });
+      toast('اتسجلت الحركة ✓');
+    } else accMsg = await importFile(d.get('file'), d.get('type'));
+    f.reset(); document.activeElement?.blur();
+  } catch (err) { alert(err.message); }
+  btn.disabled = false; render();
+});
+document.addEventListener('click', async (e) => {
+  const id = e.target.closest('[data-acc-del]')?.dataset.accDel;
+  if (!id || !confirm('تحذف الحساب وكل حركاته؟')) return;
+  try { await api.remove('moves', state.moves.filter((m) => m.accountId === id).map((m) => m.id)); await api.remove('accounts', id); } catch (err) { alert(err.message); }
+});
+
 window.__dt = { state, E };
 
 })();
