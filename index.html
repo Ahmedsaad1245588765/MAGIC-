@@ -166,6 +166,18 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offse
 .modal{position:relative;width:100%;max-width:400px;display:flex;flex-direction:column;gap:10px}
 @media (max-width:820px){.reg{grid-template-columns:1fr}.entry{position:static}}
 
+/* ===== المصاريف والمراجعة ===== */
+.drop{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px dashed var(--line);border-radius:14px;padding:22px 14px;text-align:center;cursor:pointer;margin:8px 0;background:var(--card);transition:border-color .15s,background .15s}
+.drop:hover{border-color:var(--blue);background:var(--zebra)}
+.drop b{color:var(--blue);font-size:15px}
+.msg{white-space:pre-line;font-size:13px;color:var(--muted);margin:6px 0}
+.cell{font:inherit;width:100%;min-width:90px;background:transparent;color:var(--text);border:1px solid transparent;border-radius:7px;padding:5px 8px;text-align:center}
+.cell:hover{border-color:var(--line)}.cell:focus{border-color:var(--blue);background:var(--panel);outline:0}
+table.t tbody tr.bad td{background:var(--bad-bg)}
+.review{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:10px}
+.rhead{display:flex;gap:10px 22px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.rhead b{font-size:18px;font-variant-numeric:tabular-nums}
+
 /* ===== تظبيط الموبايل ===== */
 @media (max-width:640px){
   html{-webkit-text-size-adjust:100%}
@@ -1330,7 +1342,7 @@ const side = (n) => (n > 0 ? 'لينا' : n < 0 ? 'علينا' : 'خالص');
 const movesOf = (a) => state.moves.filter((m) => m.accountId === a.id && stamp(m.at) > stamp(a.asOf));
 const balanceOf = (a) => movesOf(a).reduce((t, m) => t + MOVE_TYPES[m.type][1] * m.amount, +a.opening || 0);
 const opts = (list) => list.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
-const table = (head, rows) => `<div style="overflow-x:auto"><table><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows || `<tr><td colspan="${head.length}">لسه مفيش</td></tr>`}</table></div>`;
+const table = (head, rows) => `<div class="wrap" style="max-height:none"><table class="t"><thead><tr class="r1">${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${head.length}" class="empty">لسه مفيش</td></tr>`}</tbody></table></div>`;
 const byName = () => [...state.accounts].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
 
 function viewAccounts() {
@@ -1380,7 +1392,9 @@ const HEADS = {
   amount: ['المبلغ', 'اجمالي الفاتورة', 'الاجمالي', 'الإجمالي', 'اجمالي', 'الصافي', 'سعر الشراء'],
   at: ['التاريخ', 'تاريخ الفاتورة'], note: ['الملاحظات', 'ملاحظات'],
 };
-let impMsg = '', draft = '', draftType = 'out', month = '';
+// كل نوع ليه رسالته ومسودته لوحده عشان سطور سند الصرف ما تتلخبطش مع المصاريف
+const impMsgs = {}, drafts = {};
+let month = '';
 
 async function saveItems(type, items) {
   const accs = new Map(state.accounts.map((a) => [norm(a.name), a.id]));
@@ -1415,31 +1429,36 @@ async function importFile(file, type) {
 }
 
 /* قراءة الصور (OCR) — النتيجة لازم تتراجع قبل الحفظ */
+function parseLine(line) {
+  // التاريخ بيتشال كله (ومعاه .0 بتاعة الثواني) قبل ما ندوّر على المبلغ
+  const m = line.match(/(\d{4}-\d\d-\d\d)\s+(\d\d:\d\d(:\d\d)?)(\.\d+)?/);
+  if (!m) return null;
+  let rest = line.replace(m[0], ' ').replace(/gadd|الدرج|[|\[\]_]/gi, ' ');
+  const hit = rest.match(/(?<![\w.])\d[\d,]*\.\d{1,2}(?![\w.])/) || rest.match(/(?<![\w.])[1-9]\d+(?![\w.])/);
+  if (hit) rest = rest.replace(hit[0], ' ');
+  const name = rest.replace(/(^|\s)(\.0|[01])(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  // لو المبلغ ما اتقراش نسيبه فاضي بدل ما السطر يضيع
+  return { name, amount: hit ? String(Number(hit[0].replace(/,/g, ''))) : '', at: m[1] + ' ' + m[2] };
+}
 async function readImage(file) {
   if (!window.Tesseract) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload = ok; s.onerror = () => no(new Error('مقدرتش أحمل قارئ الصور')); document.head.appendChild(s); });
   const img = await createImageBitmap(file), cv = document.createElement('canvas');
   cv.width = img.width * 2; cv.height = img.height * 2; cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
   const { data } = await Tesseract.recognize(cv, 'ara+eng');
-  return arDigits(data.text).split('\n').map((line) => {
-    const at = line.match(/\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?/), amount = line.match(/(\d[\d,]*)\.0(?![\d:])/g);
-    if (!at || !amount) return '';
-    let name = line.replace(at[0], '').replace(/\.0(?=\s|$)/, '.0 ');
-    for (const x of amount) name = name.replace(x, '');
-    name = name.replace(/gadd|الدرج|\.0\b|[|\[\]_]/gi, '').replace(/(^|\s)[01](?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
-    return `${name} | ${amount[0].replace(/,|\.0$/g, '')} | ${at[0]}`;
-  }).filter(Boolean).join('\n');
+  return arDigits(data.text).split('\n').map(parseLine).filter(Boolean);
 }
 
 async function handleFiles(files, type) {
-  impMsg = 'جاري القراءة…'; render();
+  if (!files.length) return;
+  impMsgs[type] = 'جاري القراءة…'; render();
   const out = [];
   for (const f of files) {
     try {
-      if (f.type.startsWith('image/')) { const t = await readImage(f); draftType = type; draft = [draft, t].filter(Boolean).join('\n'); out.push(t ? `${f.name}: راجع السطور تحت وبعدين احفظ` : `${f.name}: مقدرتش أقرا منها حاجة`); }
+      if (f.type.startsWith('image/')) { const rows = await readImage(f); drafts[type] = [...(drafts[type] || []), ...rows]; out.push(rows.length ? `${f.name}: اتقرا ${rows.length} سطر، راجعهم وبعدين احفظ` : `${f.name}: مقدرتش أقرا منها حاجة`); }
       else out.push(await importFile(f, type));
     } catch (err) { out.push(err.message); }
   }
-  impMsg = out.join('\n'); render();
+  impMsgs[type] = out.join('\n'); render();
 }
 
 /* ---------- التصنيف والمطابقة ---------- */
@@ -1473,30 +1492,55 @@ function classify() {
   return res;
 }
 
+// صندوق رفع مستقل لكل نوع، ومعاه جدول مراجعة سطور الصور بتاعته
+const amountOf = (r) => Number(arDigits(String(r.amount))) || 0;
+const rowOk = (r) => !!r.name.trim() && amountOf(r) > 0 && /^\d{4}-\d\d-\d\d \d\d:\d\d/.test(r.at.trim());
+const draftStats = (rows) => { const bad = rows.filter((r) => !rowOk(r)).length; return `<span>عدد السطور <b>${rows.length}</b></span><span>الإجمالي <b>${money(rows.reduce((t, r) => t + amountOf(r), 0))}</b></span>${bad ? `<span class="chip s-bad">${bad} سطر ناقص</span>` : '<span class="chip s-ok">كله مكتمل</span>'}`; };
+function reviewTable(type) {
+  const rows = drafts[type] || [];
+  if (!rows.length) return '';
+  const inp = (i, k, v, extra = '') => `<input class="cell" data-row="${i}" data-k="${k}" data-type="${type}" data-fk="row:${type}:${i}:${k}" value="${esc(v)}" autocomplete="off" ${extra}>`;
+  return `<div class="review"><div class="rhead" data-stats="${type}">${draftStats(rows)}</div>
+    ${table(['#', 'الاسم', 'المبلغ', 'التاريخ والوقت', ''], rows.map((r, i) => `<tr class="${rowOk(r) ? '' : 'bad'}"><td class="tag">${i + 1}</td><td>${inp(i, 'name', r.name)}</td><td>${inp(i, 'amount', r.amount, 'inputmode="decimal" placeholder="اكتب المبلغ"')}</td><td>${inp(i, 'at', r.at, 'dir="ltr" style="min-width:170px"')}</td><td><button class="x" title="حذف السطر" data-exp="del" data-type="${type}" data-i="${i}">✕</button></td></tr>`).join(''))}
+    <p class="tag">قارن العدد والإجمالي بالسيستم قبل الحفظ.</p>
+    <button class="btn" data-exp="save" data-type="${type}">✔ حفظ ${FILE_TYPES[type]}</button> <button class="btn sec" data-exp="cancel" data-type="${type}">إلغاء</button></div>`;
+}
+function uploadBox(type) {
+  return `<label class="drop" data-drop="${type}"><b>⬆ ارفع صورة ${FILE_TYPES[type]}</b><span class="tag">اسحب هنا أو دوس للاختيار · صور أو Excel / CSV</span><input data-drop-input="${type}" type="file" multiple accept="image/*,.xls,.xlsx,.csv" hidden></label>
+    ${impMsgs[type] ? `<p class="msg">${esc(impMsgs[type])}</p>` : ''}${reviewTable(type)}`;
+}
+
 function viewExpenses() {
   const all = classify(), months = [...new Set(all.map((x) => shiftDay(x.at).slice(0, 7)))].sort().reverse();
-  if (!months.includes(month)) month = months[0] || '';
+  if (!months.includes(month)) month = months[0] || today().slice(0, 7);
   const list = all.filter((x) => shiftDay(x.at).startsWith(month)).sort((a, b) => (b.cat === REVIEW) - (a.cat === REVIEW) || stamp(b.at).localeCompare(stamp(a.at)));
   const cats = [...new Set(['فواتير', 'إدارية وعامة', ...state.accounts.filter((a) => a.type === 'أونر').map((a) => 'مسحوبات ' + a.name), 'لله', 'هدايا وعجز', 'مرتبات', SKIP, REVIEW])];
   const sum = (c) => list.filter((x) => x.cat === c).reduce((t, x) => t + x.amount, 0);
-  const total = list.filter((x) => x.cat !== SKIP && x.cat !== REVIEW).reduce((t, x) => t + x.amount, 0);
-  return `<div class="card"><h2>رفع ملفات اليومية</h2>
-    <label class="field">نوع الملفات<select class="in" id="dropType">${Object.entries(FILE_TYPES).map(([k, v]) => `<option value="${k}" ${k === draftType ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-    <label id="drop" style="display:block;border:2px dashed currentColor;border-radius:12px;padding:28px;text-align:center;cursor:pointer;margin:10px 0">⬇ اسحب صور أو ملفات Excel / CSV هنا، أو دوس للاختيار<input id="dropInput" type="file" multiple accept="image/*,.xls,.xlsx,.csv" hidden></label>
-    <p style="white-space:pre-line">${esc(impMsg)}</p>
-    ${draft ? `<p>راجع (الاسم | المبلغ | التاريخ). ${draft.split('\n').length} سطر — قارن العدد والإجمالي بالسيستم.</p><textarea class="in" id="draft" rows="10" style="width:100%">${esc(draft)}</textarea><button class="btn" data-exp="save">حفظ السطور</button> <button class="btn sec" data-exp="cancel">إلغاء</button>` : ''}</div>
-    <div class="card"><h2>المصاريف</h2><label class="field">الشهر<select class="in" id="month">${months.map((m) => `<option ${m === month ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
-    <p>إجمالي المصاريف: <b>${money(total)}</b></p>${table(['البند', 'الإجمالي'], cats.filter(sum).map((c) => `<tr><td>${esc(c)}</td><td><b>${money(sum(c))}</b></td></tr>`).join(''))}</div>
-    <div class="card"><h2>التفاصيل</h2>${table(['التاريخ', 'الاسم / البيان', 'المبلغ', 'البند', ''], list.map((x) => `<tr><td dir="ltr">${esc(stamp(x.at).slice(0, 16))}</td><td>${esc(x.name)}</td><td>${money(x.amount)}</td><td><select class="in" data-ent="${x.id}">${cats.map((c) => `<option ${c === x.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></td><td><button class="btn sec" data-ent-del="${x.id}">حذف</button></td></tr>`).join(''))}</div>`;
+  const totalOf = (l) => l.filter((x) => x.cat !== SKIP && x.cat !== REVIEW).reduce((t, x) => t + x.amount, 0);
+  const section = (title, type, rows) => `<div class="card" style="margin-bottom:14px"><h2 style="margin-top:0">${title}</h2>
+    ${uploadBox(type)}
+    <p>إجمالي ${FILE_TYPES[type]} في الشهر: <b>${money(totalOf(rows))}</b></p>
+    ${table(['التاريخ', 'الاسم / البيان', 'المبلغ', 'البند', ''], rows.map((x) => `<tr><td dir="ltr">${esc(stamp(x.at).slice(0, 16))}</td><td>${esc(x.name)}${x.type === 'buy' ? ' <span class="tag">(مشتريات)</span>' : ''}</td><td>${money(x.amount)}</td><td><select class="in" data-ent="${x.id}">${cats.map((c) => `<option ${c === x.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></td><td><button class="btn sec" data-ent-del="${x.id}">حذف</button></td></tr>`).join(''))}</div>`;
+  return `<div class="card" style="margin-bottom:14px"><h2 style="margin-top:0">المصاريف</h2><label class="field">الشهر<select class="in" id="month">${(months.length ? months : [month]).map((m) => `<option ${m === month ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+    <p>إجمالي المصاريف: <b>${money(totalOf(list))}</b></p>${table(['البند', 'الإجمالي'], cats.filter(sum).map((c) => `<tr><td>${esc(c)}</td><td><b>${money(sum(c))}</b></td></tr>`).join(''))}</div>
+    ${section('🧾 سند صرف', 'out', list.filter((x) => x.type !== 'exp'))}
+    ${section('💸 مصاريف', 'exp', list.filter((x) => x.type === 'exp'))}
+    <div class="card"><h2 style="margin-top:0">ملفات المطابقة</h2><p class="tag">سند القبض والمشتريات بيتستخدموا في تصنيف سند الصرف.</p>
+    <h3>سند قبض</h3>${uploadBox('in')}<h3>مشتريات</h3>${uploadBox('buy')}</div>`;
 }
 
-document.addEventListener('dragover', (e) => { if (e.target.closest?.('#drop')) e.preventDefault(); });
-document.addEventListener('drop', (e) => { if (!e.target.closest?.('#drop')) return; e.preventDefault(); handleFiles([...e.dataTransfer.files], document.getElementById('dropType').value); });
-document.addEventListener('input', (e) => { if (e.target.id === 'draft') draft = e.target.value; });
+document.addEventListener('dragover', (e) => { if (e.target.closest?.('[data-drop]')) e.preventDefault(); });
+document.addEventListener('drop', (e) => { const box = e.target.closest?.('[data-drop]'); if (!box) return; e.preventDefault(); handleFiles([...e.dataTransfer.files], box.dataset.drop); });
+document.addEventListener('input', (e) => {
+  const t = e.target; if (t.dataset?.row === undefined) return;
+  const rows = drafts[t.dataset.type], r = rows[+t.dataset.row];
+  r[t.dataset.k] = t.value;
+  t.closest('tr').className = rowOk(r) ? '' : 'bad';
+  document.querySelector(`[data-stats="${t.dataset.type}"]`).innerHTML = draftStats(rows);
+});
 document.addEventListener('change', async (e) => {
   const t = e.target;
-  if (t.id === 'dropInput') handleFiles([...t.files], document.getElementById('dropType').value);
-  else if (t.id === 'dropType') draftType = t.value;
+  if (t.dataset.dropInput) handleFiles([...t.files], t.dataset.dropInput);
   else if (t.id === 'month') { month = t.value; t.blur(); render(); }
   else if (t.dataset.ent) { t.blur(); try { await api.update('entries', t.dataset.ent, { cat: t.value }); } catch (err) { alert(err.message); } }
 });
@@ -1504,14 +1548,18 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-exp],[data-ent-del]'); if (!b) return;
   try {
     if (b.dataset.entDel) { if (confirm('تحذف الحركة من المصاريف؟ (رصيد الحساب مش هيتغير)')) await api.remove('entries', [b.dataset.entDel]); return; }
+    const type = b.dataset.type;
+    if (b.dataset.exp === 'del') { drafts[type].splice(+b.dataset.i, 1); render(); return; }
     if (b.dataset.exp === 'save') {
-      const lines = draft.split('\n').filter((l) => l.trim());
-      const items = lines.map((l) => { const [name, amount, at] = l.split('|').map((v) => (v || '').trim()); return { name, amount: Number(arDigits(amount || '')), at: stamp(at), note: '' }; });
-      const wrong = items.findIndex((x) => !x.name || !(x.amount > 0) || !/^\d{4}-\d\d-\d\d \d\d:\d\d/.test(x.at));
-      if (wrong >= 0) return alert('راجع السطر ده: ' + lines[wrong]);
-      b.disabled = true; impMsg = await saveItems(draftType, items);
+      const rows = drafts[type] || [];
+      const wrong = rows.findIndex((r) => !rowOk(r));
+      if (wrong >= 0) return alert('كمّل بيانات السطر رقم ' + (wrong + 1));
+      const items = rows.map((r) => ({ name: r.name.trim(), amount: amountOf(r), at: stamp(r.at.trim()), note: '' }));
+      b.disabled = true; impMsgs[type] = await saveItems(type, items);
+      // نعرض شهر أحدث سطر اتحفظ
+      if (items.length && (type === 'out' || type === 'exp')) month = shiftDay(items.map((x) => x.at).sort().pop()).slice(0, 7);
     }
-    draft = ''; render();
+    drafts[type] = []; render();
   } catch (err) { alert(err.message); b.disabled = false; }
 });
 
