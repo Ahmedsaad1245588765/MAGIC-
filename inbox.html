@@ -39,6 +39,8 @@ textarea{flex:1;resize:none;border:0;border-radius:8px;padding:10px;height:48px}
   #app.open aside{display:none}#app.open main{display:flex}
   .back{display:inline-block}
 }
+.nav{display:flex;gap:8px;justify-content:center}.nav a{display:block;text-align:center;text-decoration:none;font-weight:700;color:#333;background:#fff;border:1px solid #ced4da;border-radius:10px;padding:6px 18px}.nav a.on{background:#005a96;color:#fff;border-color:#005a96}
+.nav{padding:8px;background:#f0f2f5}.nav a{flex:1}
 </style>
 </head>
 <body>
@@ -65,7 +67,7 @@ const linked = (s) => esc(s).replace(/https:\/\/[^\s<]+/g, (u) => `<a href="${u}
 const time = (t) => (t ? new Date(t).toLocaleString('ar-EG', { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'numeric' }) : '');
 
 function shell() {
-  $app.innerHTML = `<aside><div class="bar"><b>رسايل ماجيك</b><span><button data-url>⚙ رابط الإرسال</button> <button data-out>خروج</button></span></div>
+  $app.innerHTML = `<aside><nav class="nav"><a class="" href="index.html">💰 الأسعار</a><a class="on" href="inbox.html">👥 العملاء</a></nav><div class="bar"><b>رسايل ماجيك</b><span><button data-url>⚙ رابط الإرسال</button> <button data-out>خروج</button></span></div>
     <div class="tabs" id="tabs"></div><div class="list" id="list"></div></aside><main id="chat"></main>`;
 }
 
