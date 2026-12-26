@@ -6,24 +6,29 @@
 <title>أسعار سنتر ماجيك</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
 <style>
-:root{--navy:#1F3A5F;--bg:#EEF2F7;--panel:#fff;--text:#1F2937;--muted:#6B7280;--line:#D8DEE8;--bad:#C00000}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1722;--panel:#17212f;--text:#e5e9f0;--muted:#9aa5b5;--line:#2b3a4f;--bad:#ffa18f}}
 *{box-sizing:border-box}
-body{margin:0;font-family:'Cairo',Tahoma,sans-serif;background:var(--bg);color:var(--text)}
-header{background:var(--navy);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px}
-main{max-width:900px;margin:0 auto;padding:14px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
-.box{border:1px dashed var(--line);border-radius:12px;padding:12px}
-h2,h3{margin:0 0 8px}
-small{color:var(--muted)}
-button,.up{font:inherit;font-weight:700;border:0;border-radius:10px;padding:9px 14px;cursor:pointer;background:var(--navy);color:#fff;display:inline-block}
+body{margin:0;font-family:'Cairo',Tahoma,sans-serif;background:#f8f9fa;color:#111}
+header{background:#fff;border-bottom:1px solid #dee2e6;padding:6px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.logo{font-weight:800;font-size:22px;line-height:1.1;text-align:center}.logo small{display:block;font-size:12px}
+.crumb{background:#fff;border:1px solid #dee2e6;border-radius:14px;margin:8px;padding:10px 16px;font-weight:700}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 8px 8px}
+button,.up,select,input{font-family:inherit;font-size:14px}
+button,.up{font-weight:700;background:#fff;color:#333;border:1px solid #ced4da;border-radius:8px;padding:8px 14px;cursor:pointer;display:inline-block}
+.on{background:#005a96;color:#fff;border-color:#005a96}
+button.del{color:#c00}
 button:disabled{opacity:.4;cursor:default}
-button.del{background:transparent;color:var(--bad);border:1px solid var(--line)}
-input{font:inherit;font-size:16px;width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);margin-bottom:8px}
-.wrap{overflow:auto}
-table{width:100%;border-collapse:collapse;font-size:14px}
-td,th{border-bottom:1px solid var(--line);padding:6px;text-align:start}
+.wrap{overflow:auto;max-height:65vh;background:#fff;border:1px solid #dee2e6;margin:0 8px}
+table{width:100%;border-collapse:collapse;font-size:14px;font-weight:700;text-align:center;white-space:nowrap}
+th{position:sticky;top:0;background:#f4f4f4;border:1px solid #dee2e6;padding:8px 6px;vertical-align:top}
+th span{display:block;cursor:pointer;margin-bottom:8px;min-height:22px}
+th input,th select{width:100%;min-width:80px;padding:8px;border:1px solid #ced4da;border-radius:6px;background:#fff;text-align:center}
+th.wide input{min-width:240px}
+td{border-bottom:1px solid #e9ecef;padding:4px 8px}
+.pager,.bar{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center;margin:8px;direction:rtl}
+.bar{justify-content:flex-start;background:#fff;border:1px solid #dee2e6;border-radius:8px;padding:8px}
+.pager button{min-width:38px;padding:6px 8px}.pager select{padding:6px}
+.login{max-width:400px;margin:40px auto;background:#fff;border:1px solid #dee2e6;border-radius:14px;padding:16px}
+.login input{width:100%;padding:10px;margin-bottom:8px;border:1px solid #ced4da;border-radius:8px;font-size:16px}
 #msg{position:sticky;top:0;z-index:5;background:#FFEB9C;color:#7F6000;padding:8px;text-align:center;display:none}
 </style>
 </head>
@@ -52,45 +57,48 @@ const BRANCHES = [['magic', 'ماجيك'], ['vip', 'VIP']];
 const CHUNK = 2000;
 const $app = document.getElementById('app'), $msg = document.getElementById('msg');
 const boxes = {};
-let q = '', busy = false;
+let busy = false, tab = 'acc_magic', page = 0, size = 20, sortCol = -1, sortDir = 1;
+let filters = {};
 
 /*PARSE-START*/
 const PHONE_CATS = ['iphone', 'iphone ضمان', 'iphone بدون كرتونه', 'samsung', 'opoo', 'oppo', 'realme', 'vivo', 'infinx', 'huawie', 'huawei', 'tecno', 'mi', 'honor', 'nokia', 'tcl', 'hmd', 'جهاز صينى', 'mobile', 'دولى'];
+// أرقام المخازن في تصدير السيستم. الباقي بيظهر "مخزن رقم"
+const STORES = { 9: 'مخزن المكتب', 1: 'jumia store', 2: 'V.I.P', 8: 'noon' };
+// ترتيب الصف: 0 م، 1 الاسم، 2 التصنيف، 3 المخزن، 4 سعر البيع، 5 العدد، 6 الحد الادنى، 7 السريال، 8 مواصفات، 9 الكود
 const clean = (v) => String(v ?? '').trim().replace(/\s+/g, ' ');
 const num = (v) => Number(clean(v).replace(/,/g, '')) || 0;
 
-// بيجمع صفوف كل المخازن لكل كود. سعر الشرا مش بيتقرا أصلاً
+// سعر الشرا مش بيتقرا أصلاً
 function parseRows(rows, section) {
   const find = (row, names) => row.findIndex((c) => names.includes(clean(c).toLowerCase()));
   const h = rows.findIndex((r) => find(r, ['productid.name', 'الاسم']) >= 0 && find(r, ['سعر البيع', 'السعر']) >= 0);
   if (h < 0) throw new Error('ملقتش عمود الاسم وعمود سعر البيع في الشيت');
   const head = rows[h];
-  const iName = find(head, ['productid.name', 'الاسم']);
-  const iPrice = find(head, ['سعر البيع', 'السعر']);
-  const iQty = find(head, ['العدد', 'الكمية']);
-  const iCode = find(head, ['productid.code', 'الكود']);
-  let iCat = find(head, ['التصنيف']);
+  const col = {
+    no: find(head, ['م']), name: find(head, ['productid.name', 'الاسم']), cat: find(head, ['التصنيف']),
+    store: find(head, ['storeid.id', 'المخزن']), price: find(head, ['سعر البيع', 'السعر']), qty: find(head, ['العدد', 'الكمية']),
+    min: find(head, ['الحد الادنى']), serial: find(head, ['productid.serial', 'السريال']), spec: find(head, ['مواصفات']),
+    code: find(head, ['productid.code', 'الكود']),
+  };
   // في تصدير السيستم عمود التصنيف من غير عنوان، ومكانه قبل الاسم
-  if (iCat < 0 && clean(head[iName]).toLowerCase() === 'productid.name') iCat = iName - 1;
+  if (col.cat < 0 && clean(head[col.name]).toLowerCase() === 'productid.name') col.cat = col.name - 1;
 
-  const map = new Map();
+  const out = [];
   for (const r of rows.slice(h + 1)) {
-    const name = clean(r[iName]);
+    const get = (i) => (i < 0 ? '' : clean(r[i]));
+    const name = get(col.name);
     if (!name) continue;
-    const cat = iCat < 0 ? '' : clean(r[iCat]);
+    const cat = get(col.cat);
     const isPhone = PHONE_CATS.includes(cat.toLowerCase());
     if (section === 'acc' && isPhone) continue;
     if (section === 'new' && !isPhone) continue;
-    const code = (iCode < 0 ? '' : clean(r[iCode])) || name;
-    let it = map.get(code);
-    if (!it) map.set(code, (it = { c: code, n: name, g: cat, q: 0, prices: new Set() }));
-    it.q += iQty < 0 ? 1 : num(r[iQty]);
-    const p = num(r[iPrice]);
-    if (p > 1) it.prices.add(p);
+    let serial = get(col.serial);
+    if (col.serial >= 0 && typeof r[col.serial] === 'number') serial = serial.padStart(6, '0');
+    out.push([get(col.no), name, cat, get(col.store), num(r[col.price]), col.qty < 0 ? 1 : num(r[col.qty]), num(r[col.min]), serial, get(col.spec), get(col.code)]);
   }
-  // p = 0 معناها: سعر مش مكتوب أو فيه أكتر من سعر، والبوت يحوّل السؤال
-  return [...map.values()].map(({ prices, ...it }) => ({ ...it, p: prices.size === 1 ? [...prices][0] : 0 }));
+  return out;
 }
+const rowKey = (r) => (r[0] || r[9] || r[1]) + '|' + r[3];
 /*PARSE-END*/
 
 async function readFile(file) {
@@ -113,7 +121,7 @@ async function load() {
     const x = d.data(), box = boxes[x.box];
     if (!box) return;
     box.ids.push(d.id);
-    box.items.push(...JSON.parse(x.data));
+    box.items.push(...JSON.parse(x.data).filter(Array.isArray));
     box.at = x.at;
   });
 }
@@ -132,32 +140,65 @@ async function save(key, items) {
 
 function say(text) { $msg.textContent = text; $msg.style.display = text ? 'block' : 'none'; }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const storeName = (id) => (id === '' ? '' : STORES[id] || (/^\d+$/.test(id) ? 'مخزن ' + id : id));
+const label = (key) => SECTIONS.find((s) => s[0] === key.split('_')[0])[1] + ' - ' + BRANCHES.find((b) => b[0] === key.split('_')[1])[1];
 
-function results() {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return '<small>اكتب اسم صنف عشان تتأكد من سعره.</small>';
-  const rows = [];
-  for (const [s, sn] of SECTIONS) for (const [b, bn] of BRANCHES)
-    for (const it of boxes[s + '_' + b].items)
-      if (words.every((w) => it.n.toLowerCase().includes(w))) rows.push({ ...it, where: sn + ' - ' + bn });
-  return `<small>${rows.length} نتيجة${rows.length > 100 ? ' (أول 100)' : ''}</small><div class="wrap"><table><tr><th>الاسم</th><th>السعر</th><th>العدد</th><th>المكان</th></tr>${rows.slice(0, 100).map((r) => `<tr><td>${esc(r.n)}</td><td>${r.p || 'يتحوّل ليك'}</td><td>${r.q}</td><td>${r.where}</td></tr>`).join('')}</table></div>`;
+const COLS = [[0, 'م'], [1, 'الاسم'], [2, 'التصنيف'], [3, 'Storeid.id'], [4, 'سعر البيع'], [5, 'العدد'], [6, 'الحد الادنى'], [7, 'السريال'], [8, 'مواصفات'], [9, 'الكود']];
+const NUMERIC = [0, 4, 5, 6];
+
+function match(value, f, i) {
+  if (i === 2 || i === 3) return value === f;
+  if (NUMERIC.includes(i)) {
+    const m = f.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).match(/^\s*(>=|<=|=>|=<|>|<|=)?\s*(-?[\d.]+)\s*$/);
+    if (!m) return false;
+    const a = Number(value), b = Number(m[2]), op = m[1] || '=';
+    if (op === '>=' || op === '=>') return a >= b;
+    if (op === '<=' || op === '=<') return a <= b;
+    return op === '>' ? a > b : op === '<' ? a < b : a === b;
+  }
+  return f.toLowerCase().split(/\s+/).every((w) => String(value).toLowerCase().includes(w));
+}
+
+function filtered() {
+  const active = Object.entries(filters).filter(([, f]) => f.trim());
+  const list = boxes[tab].items.filter((r) => active.every(([i, f]) => match(r[i], f, +i)));
+  if (sortCol >= 0) list.sort((a, b) => sortDir * (NUMERIC.includes(sortCol) ? a[sortCol] - b[sortCol] : String(a[sortCol]).localeCompare(String(b[sortCol]), 'ar')));
+  return list;
+}
+
+function drawRows() {
+  const list = filtered(), pages = Math.max(1, Math.ceil(list.length / size));
+  page = Math.min(Math.max(0, page), pages - 1);
+  document.getElementById('tbody').innerHTML = list.slice(page * size, (page + 1) * size)
+    .map((r) => `<tr>${COLS.map(([i]) => `<td${NUMERIC.includes(i) ? ' dir="ltr"' : ''}>${esc(i === 3 ? storeName(r[i]) : r[i])}</td>`).join('')}</tr>`).join('')
+    || `<tr><td colspan="${COLS.length}">مفيش أصناف</td></tr>`;
+  const first = Math.max(0, Math.min(page - 4, pages - 10));
+  const btn = (p, text, off) => `<button data-page="${p}" class="${p === page && !off && text === p + 1 ? 'on' : ''}" ${off ? 'disabled' : ''}>${text}</button>`;
+  document.getElementById('pager').innerHTML = btn(0, '«', page === 0) + btn(page - 1, '‹', page === 0)
+    + Array.from({ length: Math.min(10, pages) }, (_, k) => btn(first + k, first + k + 1)).join('')
+    + btn(page + 1, '›', page >= pages - 1) + btn(pages - 1, '»', page >= pages - 1)
+    + `<select id="size">${[20, 50, 150].map((n) => `<option ${n === size ? 'selected' : ''}>${n}</option>`).join('')}</select><small>${list.length} سطر</small>`;
 }
 
 function render() {
-  $app.innerHTML = `<header><b>🏷️ أسعار سنتر ماجيك</b><button data-out>خروج</button></header><main>
-  ${SECTIONS.map(([s, sn]) => `<div class="card"><h2>${sn}</h2><div class="two">${BRANCHES.map(([b, bn]) => {
-    const key = s + '_' + b, x = boxes[key];
-    return `<div class="box"><h3>${bn}</h3><p>${x.items.length} صنف، متوفر ${x.items.filter((i) => i.q > 0).length}<br><small>${x.at ? 'آخر رفع: ' + new Date(x.at).toLocaleString('ar-EG') : 'لسه مفيش رفع'}</small></p>
-    <label class="up">⬆ رفع شيت<input type="file" accept=".xlsx,.xls,.csv" data-box="${key}" hidden></label> <button class="del" data-clear="${key}" ${x.items.length ? '' : 'disabled'}>🗑 مسح الكل</button></div>`;
-  }).join('')}</div></div>`).join('')}
-  <div class="card"><h2>🔍 بحث</h2><input id="q" placeholder="مثلاً: x7e 6/128" value="${esc(q)}"><div id="res">${results()}</div></div></main>`;
+  const box = boxes[tab];
+  const choices = (i, title) => `<select data-f="${i}"><option value="">${title}</option>${[...new Set(box.items.map((r) => r[i]))].sort().map((v) => `<option value="${esc(v)}" ${filters[i] === v ? 'selected' : ''}>${esc(i === 3 ? storeName(v) : v)}</option>`).join('')}</select>`;
+  $app.innerHTML = `<header><div class="logo">Magic<small>ما شاء الله</small></div><button data-out>خروج</button></header>
+  <div class="crumb">🏠 المنتجات ‹ ${label(tab)}</div>
+  ${BRANCHES.map(([b, bn]) => `<div class="tabs">${SECTIONS.map(([s, sn]) => `<button data-tab="${s}_${b}" class="${tab === s + '_' + b ? 'on' : ''}">${sn} - ${bn} (${boxes[s + '_' + b].items.length})</button>`).join('')}</div>`).join('')}
+  <div class="wrap"><table><thead><tr>${COLS.map(([i, t]) => `<th class="${i === 1 ? 'wide' : ''}"><span data-sort="${i}">${i === 8 ? '' : '↑↓ '}${t}</span>${i === 8 ? '' : i === 2 ? choices(2, 'اختر التصنيف') : i === 3 ? choices(3, 'اختر المخزن') : `<input data-f="${i}" value="${esc(filters[i] || '')}" placeholder="${i === 5 ? '>=10' : ''}">`}</th>`).join('')}</tr></thead><tbody id="tbody"></tbody></table></div>
+  <div class="pager" id="pager"></div>
+  <div class="bar"><label class="up">⬆ رفع شيت<input type="file" accept=".xlsx,.xls,.csv" data-box="${tab}" hidden></label>
+  <button class="del" data-clear="${tab}" ${box.items.length ? '' : 'disabled'}>🗑 مسح الكل</button>
+  <small>${box.at ? 'آخر رفع: ' + new Date(box.at).toLocaleString('ar-EG') : 'لسه مفيش رفع'}</small></div>`;
+  drawRows();
 }
 
 function login(err = '') {
-  $app.innerHTML = `<main style="max-width:400px"><div class="card"><h2>أسعار سنتر ماجيك</h2>
+  $app.innerHTML = `<div class="login"><h2>أسعار سنتر ماجيك</h2>
   <button data-google style="width:100%">دخول بحساب Google</button><p><small>أو بالإيميل</small></p>
   <form id="f"><input name="email" type="email" placeholder="الإيميل" dir="ltr" required><input name="pass" type="password" placeholder="كلمة السر" dir="ltr" required><button style="width:100%">دخول</button></form>
-  <p style="color:var(--bad)">${esc(err)}</p></div></main>`;
+  <p style="color:#c00">${esc(err)}</p></div>`;
 }
 
 let authError = '';
@@ -171,8 +212,12 @@ onAuthStateChanged(auth, async (u) => {
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-out]')) return signOut(auth);
   if (e.target.closest('[data-google]')) return signInWithPopup(auth, new GoogleAuthProvider()).catch((x) => login(x.message));
+  const t = e.target.closest('[data-tab],[data-page],[data-sort]');
+  if (t?.dataset.tab) { tab = t.dataset.tab; page = 0; filters = {}; sortCol = -1; return render(); }
+  if (t?.dataset.page !== undefined) { page = +t.dataset.page; return drawRows(); }
+  if (t?.dataset.sort !== undefined) { const i = +t.dataset.sort; sortDir = sortCol === i ? -sortDir : 1; sortCol = i; return drawRows(); }
   const key = e.target.dataset.clear;
-  if (key && !busy && confirm('هتمسح ' + boxes[key].items.length + ' صنف من ' + SECTIONS.find((s) => s[0] === key.split('_')[0])[1] + ' - ' + BRANCHES.find((b) => b[0] === key.split('_')[1])[1] + '. متأكد؟')) {
+  if (key && !busy && confirm('هتمسح ' + boxes[key].items.length + ' سطر من ' + label(key) + '. متأكد؟')) {
     busy = true;
     try { await save(key, []); render(); say('اتمسح ✓'); } catch (x) { say('ما اتمسحش: ' + x.message); }
     busy = false;
@@ -186,12 +231,13 @@ document.addEventListener('submit', async (e) => {
 });
 
 document.addEventListener('input', (e) => {
-  if (e.target.id !== 'q') return;
-  q = e.target.value;
-  document.getElementById('res').innerHTML = results();
+  const i = e.target.dataset.f;
+  if (i === undefined) return;
+  filters[i] = e.target.value; page = 0; drawRows();
 });
 
 document.addEventListener('change', async (e) => {
+  if (e.target.id === 'size') { size = +e.target.value; page = 0; return drawRows(); }
   const key = e.target.dataset.box, file = e.target.files?.[0];
   if (!key || !file) return;
   e.target.value = '';
@@ -201,12 +247,12 @@ document.addEventListener('change', async (e) => {
     say('جاري قراءة الملف…');
     const incoming = parseRows(await readFile(file), key.split('_')[0]);
     if (!incoming.length) throw new Error('الملف مفيهوش أصناف تخص القسم ده');
-    const map = new Map(boxes[key].items.map((i) => [i.c, i]));
+    const map = new Map(boxes[key].items.map((r) => [rowKey(r), r]));
     let added = 0, changed = 0;
-    for (const it of incoming) {
-      const old = map.get(it.c);
-      if (!old) added++; else if (old.p !== it.p || old.q !== it.q || old.n !== it.n) changed++;
-      map.set(it.c, it);
+    for (const r of incoming) {
+      const old = map.get(rowKey(r));
+      if (!old) added++; else if (JSON.stringify(old) !== JSON.stringify(r)) changed++;
+      map.set(rowKey(r), r);
     }
     say('جاري الحفظ…');
     await save(key, [...map.values()]);
