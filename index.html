@@ -30,6 +30,7 @@ td{border-bottom:1px solid #e9ecef;padding:4px 8px}
 .login{max-width:400px;margin:40px auto;background:#fff;border:1px solid #dee2e6;border-radius:14px;padding:16px}
 .login input{width:100%;padding:10px;margin-bottom:8px;border:1px solid #ced4da;border-radius:8px;font-size:16px}
 #msg{position:sticky;top:0;z-index:5;background:#FFEB9C;color:#7F6000;padding:8px;text-align:center;display:none}
+.nav{display:flex;gap:8px;justify-content:center}.nav a{display:block;text-align:center;text-decoration:none;font-weight:700;color:#333;background:#fff;border:1px solid #ced4da;border-radius:10px;padding:6px 18px}.nav a.on{background:#005a96;color:#fff;border-color:#005a96}
 </style>
 </head>
 <body>
@@ -183,7 +184,7 @@ function drawRows() {
 function render() {
   const box = boxes[tab];
   const choices = (i, title) => `<select data-f="${i}"><option value="">${title}</option>${[...new Set(box.items.map((r) => r[i]))].sort().map((v) => `<option value="${esc(v)}" ${filters[i] === v ? 'selected' : ''}>${esc(i === 3 ? storeName(v) : v)}</option>`).join('')}</select>`;
-  $app.innerHTML = `<header><div class="logo">Magic<small>ما شاء الله</small></div><button data-out>خروج</button></header>
+  $app.innerHTML = `<header><div class="logo">Magic<small>ما شاء الله</small></div><nav class="nav"><a class="on" href="index.html">💰 الأسعار</a><a class="" href="inbox.html">👥 العملاء</a></nav><button data-out>خروج</button></header>
   <div class="crumb">🏠 المنتجات ‹ ${label(tab)}</div>
   ${BRANCHES.map(([b, bn]) => `<div class="tabs">${SECTIONS.map(([s, sn]) => `<button data-tab="${s}_${b}" class="${tab === s + '_' + b ? 'on' : ''}">${sn} - ${bn} (${boxes[s + '_' + b].items.length})</button>`).join('')}</div>`).join('')}
   <div class="wrap"><table><thead><tr>${COLS.map(([i, t]) => `<th class="${i === 1 ? 'wide' : ''}"><span data-sort="${i}">${i === 8 ? '' : '↑↓ '}${t}</span>${i === 8 ? '' : i === 2 ? choices(2, 'اختر التصنيف') : i === 3 ? choices(3, 'اختر المخزن') : `<input data-f="${i}" value="${esc(filters[i] || '')}" placeholder="${i === 5 ? '>=10' : ''}">`}</th>`).join('')}</tr></thead><tbody id="tbody"></tbody></table></div>
