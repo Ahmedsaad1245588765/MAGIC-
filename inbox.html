@@ -69,7 +69,7 @@ const $app = document.getElementById('app');
 let chats = [], tab = 'waiting', current = null, sendUrl = '', stop = null, sending = false, authError = '', role = '';
 const drafts = {}, replies = {};
 const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
-let blocks = [], stopBlocks = null, showBlocks = false, editing = null, teach = false;
+let blocks = [], stopBlocks = null, showBlocks = false, editing = null, teach = false, openReact = '';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const linked = (s) => esc(s).replace(/https:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">فتح الملف</a>`);
@@ -112,7 +112,7 @@ function drawChat() {
 // الأزرار بتظهر للرسايل اللي ليها رقم من واتساب بس (الجديدة)
 function bubble(c, m) {
   const mine = m.id ? c.reactions?.[m.id] : '';
-  const acts = m.id ? `<div class="acts"><button data-reply="${esc(m.id)}">↩ رد</button>${EMOJIS.map((x) => `<button class="${mine === x ? 'sel' : ''}" data-react="${esc(m.id)}" data-emoji="${x}">${x}</button>`).join('')}</div>` : '';
+  const acts = m.id ? `<div class="acts"><button data-reply="${esc(m.id)}" title="رد">↩</button><button data-more="${esc(m.id)}" title="تفاعل">^</button>${openReact === m.id ? EMOJIS.map((x) => `<button class="${mine === x ? 'sel' : ''}" data-react="${esc(m.id)}" data-emoji="${x}">${x}</button>`).join('') : ''}</div>` : '';
   return `<div class="m ${esc(m.from)}" dir="auto">${m.quote ? `<div class="q">${esc(m.quote)}</div>` : ''}${linked(m.text)}${mine ? ` <span class="react">${esc(mine)}</span>` : ''}<time>${m.from === 'b' ? 'البوت · ' : ''}${time(m.at)}</time>${acts}</div>`;
 }
 
@@ -244,7 +244,8 @@ document.addEventListener('click', (e) => {
     return;
   }
   if ('cancel' in d) { delete replies[current]; return drawChat(); }
-  if (d.react) return react(d.react, d.emoji);
+  if (d.more) { openReact = openReact === d.more ? '' : d.more; return drawChat(); }
+  if (d.react) { openReact = ''; drawChat(); return react(d.react, d.emoji); }
   if (d.tab) { tab = d.tab; return drawList(); }
   if (d.id) { showBlocks = false; teach = false; current = d.id; drawList(); return drawChat(); }
   if ('back' in d) { current = null; drawList(); return drawChat(); }
