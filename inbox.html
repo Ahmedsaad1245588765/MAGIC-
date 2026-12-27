@@ -66,7 +66,7 @@ const app = initializeApp({
 const OWNER_UID = '8hMlJZ02nxd6wmqibNiwgJhlEdy2';
 const auth = getAuth(app), db = getFirestore(app);
 const $app = document.getElementById('app');
-let chats = [], tab = 'waiting', current = null, sendUrl = '', stop = null, sending = false, authError = '', role = '';
+let chats = [], tab = 'waiting', current = null, sendUrl = '', stop = null, sending = false, authError = '', role = '', userName = '';
 const drafts = {}, replies = {};
 const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 let blocks = [], stopBlocks = null, showBlocks = false, editing = null, teach = false, openReact = '';
@@ -76,7 +76,7 @@ const linked = (s) => esc(s).replace(/https:\/\/[^\s<]+/g, (u) => `<a href="${u}
 const time = (t) => (t ? new Date(t).toLocaleString('ar-EG', { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'numeric' }) : '');
 
 function shell() {
-  $app.innerHTML = `<aside><nav class="nav"><a class="" href="index.html">💰 الأسعار</a><a class="on" href="inbox.html">👥 العملاء</a>${role === 'owner' ? '<a href="users.html">🧑‍💼 اليوزرات</a>' : ''}</nav><div class="bar"><b>رسايل ماجيك</b><span>${role === 'owner' ? '<button data-url>⚙ رابط الإرسال</button> ' : ''}${role === 'owner' ? '<button data-blocks>🧱 البلوكات</button> ' : ''}<button data-out>خروج</button></span></div>
+  $app.innerHTML = `<aside><nav class="nav"><a class="" href="index.html">💰 الأسعار</a><a class="on" href="inbox.html">👥 العملاء</a>${role === 'owner' ? '<a href="users.html">🧑‍💼 اليوزرات</a>' : ''}</nav><div class="bar"><div><b>رسايل ماجيك</b><br><small>👤 ${esc(userName)}</small></div><span>${role === 'owner' ? '<button data-url>⚙ رابط الإرسال</button> ' : ''}<button data-blocks>🧱 البلوكات</button> <button data-out>خروج</button></span></div>
     <div class="tabs" id="tabs"></div><div class="list" id="list"></div></aside><main id="chat"></main>`;
 }
 
@@ -102,7 +102,7 @@ function drawChat() {
     ${old ? '<div class="warn">عدى 24 ساعة على آخر رسالة من الزبون، وواتساب غالباً مش هيوصّل الرد</div>' : ''}
     <div class="msgs" id="msgs">${(c.messages || []).filter((m) => m.from !== 'err').map((m) => bubble(c, m)).join('')}</div>
     ${replies[c.id] ? `<div class="replying"><span>↩ ${esc(replies[c.id].text)}</span><button data-cancel>✕</button></div>` : ''}
-    ${role === 'owner' ? `<label class="teach"><input type="checkbox" id="teach" ${teach ? 'checked' : ''}> 📚 علّم البوت الرد ده</label>` : ''}
+    <label class="teach"><input type="checkbox" id="teach" ${teach ? 'checked' : ''}> 📚 علّم البوت الرد ده</label>
     <form class="send"><textarea id="text" placeholder="اكتب ردك">${esc(drafts[c.id])}</textarea><button class="on" ${sending ? 'disabled' : ''}>إرسال</button></form>`;
   const $m = document.getElementById('msgs');
   $m.scrollTop = $m.scrollHeight;
@@ -180,7 +180,7 @@ async function send() {
   const to = replies[c.id];
   // سؤال الزبون اللي البوت هيتعلم رده
   const question = (to && c.messages.find((x) => x.id === to.id && x.from === 'c')) || [...(c.messages || [])].reverse().find((x) => x.from === 'c');
-  const learn = teach && role === 'owner' && question;
+  const learn = teach && question;
   sending = true; drawChat();
   try {
     await callSend(c, { text, replyTo: to?.id, quote: to?.text });
@@ -200,9 +200,12 @@ function login(err = '') {
 
 // صاحب المحل = owner، والباقي من قايمة اليوزرات: sup أو cs
 async function getRole(u) {
+  userName = u.displayName || u.email || '';
   if (u.uid === OWNER_UID) return 'owner';
   try {
-    const r = (await getDoc(doc(db, 'staff', u.email.toLowerCase()))).data()?.role;
+    const d = (await getDoc(doc(db, 'staff', u.email.toLowerCase()))).data();
+    userName = d?.name || userName;
+    const r = d?.role;
     return r === 'sup' || r === 'cs' ? r : '';
   } catch (e) { if (e.code === 'permission-denied') return ''; throw e; }
 }
@@ -222,7 +225,7 @@ onAuthStateChanged(auth, async (u) => {
     drawList();
     if (JSON.stringify(chats.find((c) => c.id === current)) !== before) drawChat();
   }, fail);
-  if (role === 'owner') stopBlocks = onSnapshot(collection(db, 'blocks'), (snap) => {
+  stopBlocks = onSnapshot(collection(db, 'blocks'), (snap) => {
     blocks = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     if (showBlocks) drawChat();
   }, (e) => alert('مقدرتش أقرا البلوكات، انشر القواعد الجديدة. ' + e.message));
