@@ -105,13 +105,21 @@ async function gemini(key, system, contents, json) {
   return out.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
 }
 
+// المحادثة كلها في رسالة واحدة، عشان جيميناي مايكملش بكلام عادي بدل JSON
+const transcript = (contents) => [{ role: 'user', parts: [{ text: 'المحادثة:\n' +
+  contents.map((c) => (c.role === 'user' ? 'الزبون: ' : 'المحل: ') + c.parts[0].text).join('\n') }] }];
+// لو الرد مش JSON سليم يرجع null من غير ما يوقع الشات
+function parseJson(text) {
+  try { return JSON.parse(text.match(/\{[\s\S]*\}/)[0]); } catch (e) { return null; }
+}
+
 // جيميناي يحدد الأقسام وكلمات البحث، والكود هو اللي يدور
 async function findItems(key, rows, contents, customer) {
   const cats = [...new Set(rows.map((r) => r.cat))];
-  const plan = JSON.parse(await gemini(key, `حدد المطلوب في آخر سؤال (ممكن يكون فيه غلطات كتابة، مثلاً "جربات" يعني جرابات).
+  const plan = parseJson(await gemini(key, `حدد المطلوب في آخر سؤال (ممكن يكون فيه غلطات كتابة، مثلاً "جربات" يعني جرابات).
 الأقسام الموجودة: ${JSON.stringify(cats)}
 رجّع JSON: {"cats": ["أسماء الأقسام المناسبة بالظبط من القايمة"], "words": ["كلمات لازم تكون في اسم الصنف زي الموديل، بالشكل المكتوب في الأسماء غالباً بالإنجليزي"]}.
-لو السؤال مش عن أصناف رجّع القايمتين فاضيين.`, contents, true) || '{}');
+لو السؤال مش عن أصناف رجّع القايمتين فاضيين.`, transcript(contents), true)) || {};
   const want = plan.cats || [], words = (plan.words || []).map((w) => String(w).toLowerCase());
   if (!want.length && !words.length) return '';
   const inCat = rows.filter((r) => !want.length || want.includes(r.cat));
@@ -152,7 +160,8 @@ ${tone ? 'شكل ونبرة الرد المطلوبين (ماتغيرش القو
 ${site.blocks.map((b) => `- ${b.title}: ${b.text}`).join('\n') || '(مفيش)'}
 
 ${found || 'نتيجة البحث: (مفيش أصناف)'}`;
-  const out = JSON.parse(await gemini(key, rules, contents, true) || '{}');
+  const raw = await gemini(key, rules, transcript(contents), true);
+  const out = parseJson(raw) || { sure: true, reply: raw.trim() };
   return String(out.sure) === 'true' && out.reply ? out.reply : '↪️ هنا البوت مش هيرد، وهيحوّل السؤال ليك.';
 }
 
