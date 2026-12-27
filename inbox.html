@@ -20,6 +20,9 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:#efeae2}
 .list{overflow:auto;flex:1}
 .item{display:block;width:100%;text-align:right;background:#fff;border-radius:0;border-bottom:1px solid #f0f2f5;padding:10px 14px}
 .item.sel{background:#f0f2f5}
+.row{display:flex;align-items:center;background:#fff;border-bottom:1px solid #f0f2f5}
+.row .item{flex:1;min-width:0;border-bottom:0}.row:has(.sel){background:#f0f2f5}
+.wa{flex:none;width:40px;height:40px;margin:0 8px;border-radius:50%;background:#25d366;display:flex;align-items:center;justify-content:center;text-decoration:none;font-size:20px}
 .item b,.item small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .item small{color:#667781;font-weight:400}
 .item time{float:left;font-size:12px;color:#008069;font-weight:400}
@@ -80,13 +83,19 @@ function shell() {
     <div class="tabs" id="tabs"></div><div class="list" id="list"></div></aside><main id="chat"></main>`;
 }
 
+// رقم الزبون لو ظاهر (اللي رقمه مخفي مالوش زرار)
+function waLink(c) {
+  const n = String(c.phone || '').replace(/\D/g, '');
+  return n ? `<a class="wa" href="https://wa.me/${n}" target="_blank" rel="noopener" title="افتح شات العميل على واتساب" aria-label="واتساب">💬</a>` : '';
+}
+
 function drawList() {
   const waiting = chats.filter((c) => c.status === 'waiting');
   document.title = (waiting.length ? `(${waiting.length}) ` : '') + 'رسايل سنتر ماجيك';
   document.getElementById('tabs').innerHTML = [['waiting', `مستني رد (${waiting.length})`], ['done', 'اترد عليها']]
     .map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('');
   document.getElementById('list').innerHTML = chats.filter((c) => c.status === tab)
-    .map((c) => `<button class="item ${c.id === current ? 'sel' : ''}" data-id="${esc(c.id)}"><time>${time(c.updatedAt)}</time><b>${esc(c.name || c.id)}</b><small>${esc(c.messages?.filter((m) => m.from !== 'err').at(-1)?.text)}</small></button>`)
+    .map((c) => `<div class="row"><button class="item ${c.id === current ? 'sel' : ''}" data-id="${esc(c.id)}"><time>${time(c.updatedAt)}</time><b>${esc(c.name || c.id)}</b><small>${esc(c.messages?.filter((m) => m.from !== 'err').at(-1)?.text)}</small></button>${waLink(c)}</div>`)
     .join('') || '<p class="empty">مفيش رسايل</p>';
 }
 
@@ -97,7 +106,7 @@ function drawChat() {
   if (!c) { $chat.innerHTML = '<p class="empty">اختار محادثة من القايمة</p>'; return; }
   const typing = document.activeElement?.id === 'text';
   const old = Date.now() - (c.lastCustomerAt || 0) > 24 * 3600 * 1000;
-  $chat.innerHTML = `<div class="bar"><button class="back" data-back>→</button><b style="flex:1">${esc(c.name)} <small dir="ltr">${esc(c.phone)}</small></b>
+  $chat.innerHTML = `<div class="bar"><button class="back" data-back>→</button><b style="flex:1">${esc(c.name)} <small dir="ltr">${esc(c.phone)}</small></b>${waLink(c)}
     ${c.status === 'waiting' ? '<button data-done>تم من غير رد</button>' : ''}</div>
     ${old ? '<div class="warn">عدى 24 ساعة على آخر رسالة من الزبون، وواتساب غالباً مش هيوصّل الرد</div>' : ''}
     <div class="msgs" id="msgs">${(c.messages || []).filter((m) => m.from !== 'err').map((m) => bubble(c, m)).join('')}</div>
