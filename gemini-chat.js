@@ -10,7 +10,7 @@ const app = getApp(), auth = getAuth(app), db = getFirestore(app);
 
 const style = document.createElement('style');
 style.textContent = `
-#gm-btn{position:fixed;left:16px;bottom:90px;width:56px;height:56px;border-radius:50%;border:0;background:#005a96;color:#fff;font-size:28px;cursor:pointer;z-index:1000;box-shadow:0 4px 12px #0004}
+#gm-btn{position:fixed;left:16px;bottom:90px;width:56px;height:56px;border-radius:50%;border:0;background:#005a96;color:#fff;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:1000;box-shadow:0 4px 12px #0004}
 #gm-box{position:fixed;left:12px;bottom:12px;width:min(380px,calc(100vw - 24px));height:min(520px,calc(100vh - 24px));background:#fff;border:1px solid #ced4da;border-radius:14px;z-index:1001;display:flex;flex-direction:column;box-shadow:0 8px 30px #0004;font-family:'Cairo',Tahoma,sans-serif;direction:rtl}
 #gm-btn[hidden],#gm-box[hidden]{display:none}
 #gm-head{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#005a96;color:#fff;border-radius:14px 14px 0 0;font-weight:700}
@@ -24,7 +24,7 @@ style.textContent = `
 document.head.append(style);
 
 const btn = document.createElement('button');
-btn.id = 'gm-btn'; btn.type = 'button'; btn.textContent = '🤖'; btn.title = 'اسأل جيميناي'; btn.hidden = true;
+btn.id = 'gm-btn'; btn.type = 'button'; btn.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><g fill="#005a96"><circle cx="7.5" cy="10.5" r="1.5"/><circle cx="12" cy="10.5" r="1.5"/><circle cx="16.5" cy="10.5" r="1.5"/></g></svg>'; btn.title = 'اسأل جيميناي'; btn.hidden = true;
 const box = document.createElement('div');
 box.id = 'gm-box'; box.hidden = true;
 box.innerHTML = `<div id="gm-head"><span>🤖 اسأل جيميناي</span><button type="button" id="gm-min" title="تصغير">−</button></div>
