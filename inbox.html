@@ -22,7 +22,8 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:#efeae2}
 .item.sel{background:#f0f2f5}
 .row{display:flex;align-items:center;background:#fff;border-bottom:1px solid #f0f2f5}
 .row .item{flex:1;min-width:0;border-bottom:0}.row:has(.sel){background:#f0f2f5}
-.wa{flex:none;width:40px;height:40px;margin:0 8px;border-radius:50%;background:#25d366;display:flex;align-items:center;justify-content:center;text-decoration:none;font-size:20px}
+.wa{flex:none;width:40px;height:40px;margin:0 8px;border-radius:50%;background:#25d366;display:flex;align-items:center;justify-content:center;text-decoration:none;font-size:22px;font-weight:700;color:#fff;cursor:pointer}
+.wa.off{background:#adb5bd}
 .item b,.item small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .item small{color:#667781;font-weight:400}
 .item time{float:left;font-size:12px;color:#008069;font-weight:400}
@@ -87,10 +88,10 @@ function shell() {
 function waLink(c) {
   let n = String(c.phone || '').replace(/\D/g, '').replace(/^00/, '');
   if (/^01\d{9}$/.test(n)) n = '2' + n; // رقم مصري من غير كود الدولة
-  if (!n) return '';
+  if (!n) return `<span class="wa off" role="button" title="رقم العميل مخفي" onclick="alert('رقم العميل ده مخفي من واتساب، فمش هينفع تفتح الشات. رد عليه من الصفحة هنا.')">!</span>`;
   const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
   const url = mobile ? `whatsapp://send?phone=${n}` : `https://web.whatsapp.com/send?phone=${n}`;
-  return `<a class="wa" href="${url}" ${mobile ? '' : 'target="_blank" rel="noopener"'} title="افتح شات العميل على واتساب" aria-label="واتساب">💬</a>`;
+  return `<a class="wa" href="${url}" ${mobile ? '' : 'target="_blank" rel="noopener"'} title="افتح شات العميل على واتساب" aria-label="واتساب">!</a>`;
 }
 
 function drawList() {
