@@ -14,7 +14,7 @@ button:disabled{opacity:.5}
 #app{display:flex;height:100%;max-width:1200px;margin:0 auto;background:#fff}
 aside{width:340px;border-left:1px solid #e9edef;display:flex;flex-direction:column}
 main{flex:1;display:flex;flex-direction:column;min-width:0;background:#efeae2}
-.bar{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:10px;background:#f0f2f5}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px;background:#f0f2f5}
 .tabs{display:flex;gap:6px;padding:8px}.tabs button{flex:1}
 .on{background:#008069;color:#fff}
 .list{overflow:auto;flex:1}
@@ -41,6 +41,12 @@ textarea{flex:1;resize:none;border:0;border-radius:8px;padding:10px;height:48px}
 }
 .nav{display:flex;gap:8px;justify-content:center}.nav a{display:block;text-align:center;text-decoration:none;font-weight:700;color:#333;background:#fff;border:1px solid #ced4da;border-radius:10px;padding:6px 18px}.nav a.on{background:#005a96;color:#fff;border-color:#005a96}
 .nav{padding:8px;background:#f0f2f5}.nav a{flex:1}
+.m .q{border-right:3px solid #008069;background:#0000000d;border-radius:6px;padding:2px 8px;font-size:13px;color:#54656f;margin-bottom:4px}
+.acts{display:flex;flex-wrap:wrap;gap:2px;margin-top:4px}.acts button{background:none;padding:2px 5px;font-size:15px}.acts button.sel{background:#cfe9ff}
+.react{display:inline-block;background:#fff;border:1px solid #e9edef;border-radius:12px;padding:0 6px}
+.replying{display:flex;gap:8px;align-items:center;padding:6px 10px;background:#f0f2f5;border-right:4px solid #008069}.replying span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.blocks{overflow:auto;padding:14px}.blocks input,.blocks textarea{display:block;width:100%;border:1px solid #ced4da;border-radius:8px;padding:10px;margin-bottom:8px;background:#fff}.blocks textarea{height:120px}
+.block{background:#fff;border-radius:8px;padding:10px;margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -48,7 +54,7 @@ textarea{flex:1;resize:none;border:0;border-radius:8px;padding:10px;height:48px}
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc, arrayUnion, addDoc, deleteDoc, FieldPath } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const app = initializeApp({
   apiKey: 'AIzaSyA-URIOTwy3G72jzonCTAwPEkC568Kom2k',
@@ -60,14 +66,16 @@ const OWNER_UID = '8hMlJZ02nxd6wmqibNiwgJhlEdy2';
 const auth = getAuth(app), db = getFirestore(app);
 const $app = document.getElementById('app');
 let chats = [], tab = 'waiting', current = null, sendUrl = '', stop = null, sending = false, authError = '', role = '';
-const drafts = {};
+const drafts = {}, replies = {};
+const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+let blocks = [], stopBlocks = null, showBlocks = false, editing = null;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const linked = (s) => esc(s).replace(/https:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">فتح الملف</a>`);
 const time = (t) => (t ? new Date(t).toLocaleString('ar-EG', { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'numeric' }) : '');
 
 function shell() {
-  $app.innerHTML = `<aside><nav class="nav"><a class="" href="index.html">💰 الأسعار</a><a class="on" href="inbox.html">👥 العملاء</a>${role === 'owner' ? '<a href="users.html">🧑‍💼 اليوزرات</a>' : ''}</nav><div class="bar"><b>رسايل ماجيك</b><span>${role === 'owner' ? '<button data-url>⚙ رابط الإرسال</button> ' : ''}<button data-out>خروج</button></span></div>
+  $app.innerHTML = `<aside><nav class="nav"><a class="" href="index.html">💰 الأسعار</a><a class="on" href="inbox.html">👥 العملاء</a>${role === 'owner' ? '<a href="users.html">🧑‍💼 اليوزرات</a>' : ''}</nav><div class="bar"><b>رسايل ماجيك</b><span>${role === 'owner' ? '<button data-url>⚙ رابط الإرسال</button> ' : ''}${role === 'owner' ? '<button data-blocks>🧱 البلوكات</button> ' : ''}<button data-out>خروج</button></span></div>
     <div class="tabs" id="tabs"></div><div class="list" id="list"></div></aside><main id="chat"></main>`;
 }
 
@@ -83,18 +91,60 @@ function drawList() {
 
 function drawChat() {
   const $chat = document.getElementById('chat'), c = chats.find((x) => x.id === current);
-  $app.classList.toggle('open', !!c);
+  $app.classList.toggle('open', !!c || showBlocks);
+  if (showBlocks) return drawBlocks($chat);
   if (!c) { $chat.innerHTML = '<p class="empty">اختار محادثة من القايمة</p>'; return; }
   const typing = document.activeElement?.id === 'text';
   const old = Date.now() - (c.lastCustomerAt || 0) > 24 * 3600 * 1000;
   $chat.innerHTML = `<div class="bar"><button class="back" data-back>→</button><b style="flex:1">${esc(c.name)} <small dir="ltr">${esc(c.phone)}</small></b>
     ${c.status === 'waiting' ? '<button data-done>تم من غير رد</button>' : ''}</div>
     ${old ? '<div class="warn">عدى 24 ساعة على آخر رسالة من الزبون، وواتساب غالباً مش هيوصّل الرد</div>' : ''}
-    <div class="msgs" id="msgs">${(c.messages || []).map((m) => `<div class="m ${esc(m.from)}" dir="auto">${linked(m.text)}<time>${m.from === 'b' ? 'البوت · ' : ''}${time(m.at)}</time></div>`).join('')}</div>
+    <div class="msgs" id="msgs">${(c.messages || []).map((m) => bubble(c, m)).join('')}</div>
+    ${replies[c.id] ? `<div class="replying"><span>↩ ${esc(replies[c.id].text)}</span><button data-cancel>✕</button></div>` : ''}
     <form class="send"><textarea id="text" placeholder="اكتب ردك">${esc(drafts[c.id])}</textarea><button class="on" ${sending ? 'disabled' : ''}>إرسال</button></form>`;
   const $m = document.getElementById('msgs');
   $m.scrollTop = $m.scrollHeight;
   if (typing) { const $t = document.getElementById('text'); $t.focus(); $t.setSelectionRange($t.value.length, $t.value.length); }
+}
+
+// الأزرار بتظهر للرسايل اللي ليها رقم من واتساب بس (الجديدة)
+function bubble(c, m) {
+  const mine = m.id ? c.reactions?.[m.id] : '';
+  const acts = m.id ? `<div class="acts"><button data-reply="${esc(m.id)}">↩ رد</button>${EMOJIS.map((x) => `<button class="${mine === x ? 'sel' : ''}" data-react="${esc(m.id)}" data-emoji="${x}">${x}</button>`).join('')}</div>` : '';
+  return `<div class="m ${esc(m.from)}" dir="auto">${m.quote ? `<div class="q">${esc(m.quote)}</div>` : ''}${linked(m.text)}${mine ? ` <span class="react">${esc(mine)}</span>` : ''}<time>${m.from === 'b' ? 'البوت · ' : ''}${time(m.at)}</time>${acts}</div>`;
+}
+
+function drawBlocks($chat) {
+  const form = $chat.querySelector('form.block-form');
+  const typed = form && form.dataset.edit === (editing || '') ? { title: form.title.value, text: form.text.value } : blocks.find((b) => b.id === editing) || {};
+  $chat.innerHTML = `<div class="bar"><button data-blocks>→ رجوع</button><b style="flex:1">🧱 البلوكات</b></div>
+    <div class="blocks"><form class="block-form" data-edit="${esc(editing || '')}">
+      <input name="title" placeholder="العنوان (مثلاً: التقسيط، قسط)" value="${esc(typed.title)}" required>
+      <textarea name="text" placeholder="الوصف اللي يتبعت للزبون" required>${esc(typed.text)}</textarea>
+      <button class="on">${editing ? 'حفظ التعديل' : 'حفظ'}</button></form>
+    ${blocks.map((b) => `<div class="block"><b>${esc(b.title)}</b>\n${esc(b.text)}\n<button data-edit-block="${esc(b.id)}">تعديل</button> <button data-del-block="${esc(b.id)}">حذف</button></div>`).join('')}</div>`;
+}
+
+async function callSend(c, payload) {
+  if (!sendUrl && role === 'owner') await askUrl();
+  if (!sendUrl) throw new Error('رابط الإرسال لسه ما اتحطش، كلّم صاحب المحل');
+  const res = await fetch(sendUrl, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ idToken: await auth.currentUser.getIdToken(), to: c.id, phoneId: c.phoneId, ...payload }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || 'كود ' + res.status);
+  return data;
+}
+
+async function react(id, emoji) {
+  const c = chats.find((x) => x.id === current);
+  if (!c) return;
+  const next = c.reactions?.[id] === emoji ? '' : emoji; // نفس الإيموجي تاني = إلغاء
+  try {
+    await callSend(c, { reactTo: id, emoji: next });
+    await updateDoc(doc(db, 'inbox', c.id), new FieldPath('reactions', id), next);
+  } catch (e) { alert('التفاعل ما اتبعتش: ' + e.message); }
 }
 
 async function askUrl() {
@@ -108,18 +158,13 @@ async function askUrl() {
 async function send() {
   const c = chats.find((x) => x.id === current), text = (drafts[c?.id] || '').trim();
   if (!c || !text || sending) return;
-  if (!sendUrl && role === 'owner') await askUrl();
-  if (!sendUrl) return alert('رابط الإرسال لسه ما اتحطش، كلّم صاحب المحل');
+  const to = replies[c.id];
   sending = true; drawChat();
   try {
-    const res = await fetch(sendUrl, {
-      method: 'POST', headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ idToken: await auth.currentUser.getIdToken(), to: c.id, text, phoneId: c.phoneId }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error(data.error || 'كود ' + res.status);
-    delete drafts[c.id];
-    await updateDoc(doc(db, 'inbox', c.id), { status: 'done', updatedAt: Date.now(), messages: arrayUnion({ from: 'me', text, at: Date.now() }) });
+    const data = await callSend(c, { text, replyTo: to?.id });
+    delete drafts[c.id]; delete replies[c.id];
+    const message = { from: 'me', text, at: Date.now(), ...(data.id ? { id: data.id } : {}), ...(to ? { quote: to.text } : {}) };
+    await updateDoc(doc(db, 'inbox', c.id), { status: 'done', updatedAt: Date.now(), messages: arrayUnion(message) });
   } catch (e) { alert('ماتأكدتش إن الرد اتبعت: ' + e.message); }
   sending = false; drawChat();
 }
@@ -141,7 +186,7 @@ async function getRole(u) {
 }
 
 onAuthStateChanged(auth, async (u) => {
-  stop?.(); stop = null;
+  stop?.(); stop = null; stopBlocks?.(); stopBlocks = null; showBlocks = false;
   if (!u) return login(authError);
   try { role = await getRole(u); } catch (e) { return login('مقدرتش أتأكد من الحساب. ' + e.message); }
   if (!role) { authError = 'الحساب ده مش مسموح له. ادخل بزرار Google بالإيميل اللي اتضاف في اليوزرات'; return signOut(auth); }
@@ -155,6 +200,10 @@ onAuthStateChanged(auth, async (u) => {
     drawList();
     if (JSON.stringify(chats.find((c) => c.id === current)) !== before) drawChat();
   }, fail);
+  if (role === 'owner') stopBlocks = onSnapshot(collection(db, 'blocks'), (snap) => {
+    blocks = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (showBlocks) drawChat();
+  }, (e) => alert('مقدرتش أقرا البلوكات، انشر القواعد الجديدة. ' + e.message));
 });
 
 document.addEventListener('click', (e) => {
@@ -164,8 +213,18 @@ document.addEventListener('click', (e) => {
   if ('google' in d) return signInWithPopup(auth, new GoogleAuthProvider()).catch((x) => login(x.message));
   if ('out' in d) return signOut(auth);
   if ('url' in d) return askUrl().catch((x) => alert(x.message));
+  if ('blocks' in d) { showBlocks = !showBlocks; editing = null; return drawChat(); }
+  if (d.editBlock) { editing = d.editBlock; return drawChat(); }
+  if (d.delBlock) { if (confirm('تحذف البلوك ده؟')) deleteDoc(doc(db, 'blocks', d.delBlock)).catch((x) => alert(x.message)); return; }
+  if (d.reply) {
+    const c = chats.find((x) => x.id === current), m = c?.messages?.find((x) => x.id === d.reply);
+    if (m) { replies[c.id] = { id: m.id, text: m.text }; drawChat(); document.getElementById('text').focus(); }
+    return;
+  }
+  if ('cancel' in d) { delete replies[current]; return drawChat(); }
+  if (d.react) return react(d.react, d.emoji);
   if (d.tab) { tab = d.tab; return drawList(); }
-  if (d.id) { current = d.id; drawList(); return drawChat(); }
+  if (d.id) { showBlocks = false; current = d.id; drawList(); return drawChat(); }
   if ('back' in d) { current = null; drawList(); return drawChat(); }
   if ('done' in d) return updateDoc(doc(db, 'inbox', current), { status: 'done' }).catch((x) => alert(x.message));
 });
@@ -174,6 +233,15 @@ document.addEventListener('keydown', (e) => { if (e.target.id === 'text' && e.ke
 document.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (e.target.matches('.send')) return send();
+  if (e.target.matches('.block-form')) {
+    const f = new FormData(e.target), data = { title: f.get('title').trim(), text: f.get('text').trim() };
+    const id = editing;
+    try {
+      if (id) await setDoc(doc(db, 'blocks', id), data); else await addDoc(collection(db, 'blocks'), data);
+      editing = null; document.querySelector('.block-form')?.remove(); drawChat();
+    } catch (x) { alert('ما اتحفظش: ' + x.message); }
+    return;
+  }
   const d = new FormData(e.target);
   try { await signInWithEmailAndPassword(auth, d.get('email'), d.get('pass')); } catch { login('الإيميل أو كلمة السر غلط'); }
 });
