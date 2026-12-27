@@ -47,6 +47,7 @@ textarea{flex:1;resize:none;border:0;border-radius:8px;padding:10px;height:48px}
 .replying{display:flex;gap:8px;align-items:center;padding:6px 10px;background:#f0f2f5;border-right:4px solid #008069}.replying span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .blocks{overflow:auto;padding:14px}.blocks input,.blocks textarea{display:block;width:100%;border:1px solid #ced4da;border-radius:8px;padding:10px;margin-bottom:8px;background:#fff}.blocks textarea{height:120px}
 .block{background:#fff;border-radius:8px;padding:10px;margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.teach{display:block;padding:6px 10px;background:#f0f2f5;font-size:14px}
 </style>
 </head>
 <body>
@@ -54,7 +55,7 @@ textarea{flex:1;resize:none;border:0;border-radius:8px;padding:10px;height:48px}
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc, arrayUnion, addDoc, deleteDoc, FieldPath } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc, addDoc, deleteDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const app = initializeApp({
   apiKey: 'AIzaSyA-URIOTwy3G72jzonCTAwPEkC568Kom2k',
@@ -68,7 +69,7 @@ const $app = document.getElementById('app');
 let chats = [], tab = 'waiting', current = null, sendUrl = '', stop = null, sending = false, authError = '', role = '';
 const drafts = {}, replies = {};
 const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
-let blocks = [], stopBlocks = null, showBlocks = false, editing = null;
+let blocks = [], stopBlocks = null, showBlocks = false, editing = null, teach = false;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const linked = (s) => esc(s).replace(/https:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">فتح الملف</a>`);
@@ -85,7 +86,7 @@ function drawList() {
   document.getElementById('tabs').innerHTML = [['waiting', `مستني رد (${waiting.length})`], ['done', 'اترد عليها']]
     .map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('');
   document.getElementById('list').innerHTML = chats.filter((c) => c.status === tab)
-    .map((c) => `<button class="item ${c.id === current ? 'sel' : ''}" data-id="${esc(c.id)}"><time>${time(c.updatedAt)}</time><b>${esc(c.name || c.id)}</b><small>${esc(c.messages?.at(-1)?.text)}</small></button>`)
+    .map((c) => `<button class="item ${c.id === current ? 'sel' : ''}" data-id="${esc(c.id)}"><time>${time(c.updatedAt)}</time><b>${esc(c.name || c.id)}</b><small>${esc(c.messages?.filter((m) => m.from !== 'err').at(-1)?.text)}</small></button>`)
     .join('') || '<p class="empty">مفيش رسايل</p>';
 }
 
@@ -99,8 +100,9 @@ function drawChat() {
   $chat.innerHTML = `<div class="bar"><button class="back" data-back>→</button><b style="flex:1">${esc(c.name)} <small dir="ltr">${esc(c.phone)}</small></b>
     ${c.status === 'waiting' ? '<button data-done>تم من غير رد</button>' : ''}</div>
     ${old ? '<div class="warn">عدى 24 ساعة على آخر رسالة من الزبون، وواتساب غالباً مش هيوصّل الرد</div>' : ''}
-    <div class="msgs" id="msgs">${(c.messages || []).map((m) => bubble(c, m)).join('')}</div>
+    <div class="msgs" id="msgs">${(c.messages || []).filter((m) => m.from !== 'err').map((m) => bubble(c, m)).join('')}</div>
     ${replies[c.id] ? `<div class="replying"><span>↩ ${esc(replies[c.id].text)}</span><button data-cancel>✕</button></div>` : ''}
+    ${role === 'owner' ? `<label class="teach"><input type="checkbox" id="teach" ${teach ? 'checked' : ''}> 📚 علّم البوت الرد ده</label>` : ''}
     <form class="send"><textarea id="text" placeholder="اكتب ردك">${esc(drafts[c.id])}</textarea><button class="on" ${sending ? 'disabled' : ''}>إرسال</button></form>`;
   const $m = document.getElementById('msgs');
   $m.scrollTop = $m.scrollHeight;
@@ -125,16 +127,25 @@ function drawBlocks($chat) {
     ${blocks.map((b) => `<div class="block"><b>${esc(b.title)}</b>\n${esc(b.text)}\n<button data-edit-block="${esc(b.id)}">تعديل</button> <button data-del-block="${esc(b.id)}">حذف</button></div>`).join('')}</div>`;
 }
 
+// no-cors: الطلب بيوصل لـ Kapso بس الصفحة مابتشوفش الرد، فبنستنى الدالة تكتب النتيجة في المحادثة
 async function callSend(c, payload) {
   if (!sendUrl && role === 'owner') await askUrl();
   if (!sendUrl) throw new Error('رابط الإرسال لسه ما اتحطش، كلّم صاحب المحل');
-  const res = await fetch(sendUrl, {
-    method: 'POST', headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ idToken: await auth.currentUser.getIdToken(), to: c.id, phoneId: c.phoneId, ...payload }),
+  const rid = Date.now() + '-' + Math.random().toString(36).slice(2);
+  const body = JSON.stringify({ idToken: await auth.currentUser.getIdToken(), to: c.id, phoneId: c.phoneId, rid, ...payload });
+  let unsubscribe, timer;
+  const done = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('مفيش تأكيد. بص في Inbox بتاع Kapso قبل ما تبعت تاني')), 20000);
+    unsubscribe = onSnapshot(doc(db, 'inbox', c.id), (snap) => {
+      const data = snap.data() || {};
+      if (payload.reactTo) { if (data.reactions?.[payload.reactTo] === payload.emoji) resolve(); return; }
+      const m = data.messages?.find((x) => x.rid === rid);
+      if (m) m.from === 'err' ? reject(new Error(m.text)) : resolve();
+    }, reject);
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.ok) throw new Error(data.error || 'كود ' + res.status);
-  return data;
+  try {
+    await Promise.all([done, fetch(sendUrl, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body })]);
+  } finally { clearTimeout(timer); unsubscribe?.(); }
 }
 
 async function react(id, emoji) {
@@ -143,7 +154,6 @@ async function react(id, emoji) {
   const next = c.reactions?.[id] === emoji ? '' : emoji; // نفس الإيموجي تاني = إلغاء
   try {
     await callSend(c, { reactTo: id, emoji: next });
-    await updateDoc(doc(db, 'inbox', c.id), new FieldPath('reactions', id), next);
   } catch (e) { alert('التفاعل ما اتبعتش: ' + e.message); }
 }
 
@@ -155,16 +165,28 @@ async function askUrl() {
   sendUrl = url;
 }
 
+// بيتحفظ كبلوك، وتقدر تعدله أو تحذفه من البلوكات
+async function teachBot(question, answer) {
+  const title = (prompt('لما الزبون يكتب إيه البوت يرد بالرد ده؟ سيب الكلام المهم بس', question.replace(/[،,\n]+/g, ' ')) || '').trim();
+  if (!title) return;
+  const old = blocks.find((b) => b.title === title);
+  if (old) await setDoc(doc(db, 'blocks', old.id), { title, text: answer });
+  else await addDoc(collection(db, 'blocks'), { title, text: answer });
+}
+
 async function send() {
   const c = chats.find((x) => x.id === current), text = (drafts[c?.id] || '').trim();
   if (!c || !text || sending) return;
   const to = replies[c.id];
+  // سؤال الزبون اللي البوت هيتعلم رده
+  const question = (to && c.messages.find((x) => x.id === to.id && x.from === 'c')) || [...(c.messages || [])].reverse().find((x) => x.from === 'c');
+  const learn = teach && role === 'owner' && question;
   sending = true; drawChat();
   try {
-    const data = await callSend(c, { text, replyTo: to?.id });
+    await callSend(c, { text, replyTo: to?.id, quote: to?.text });
     delete drafts[c.id]; delete replies[c.id];
-    const message = { from: 'me', text, at: Date.now(), ...(data.id ? { id: data.id } : {}), ...(to ? { quote: to.text } : {}) };
-    await updateDoc(doc(db, 'inbox', c.id), { status: 'done', updatedAt: Date.now(), messages: arrayUnion(message) });
+    teach = false;
+    if (learn) await teachBot(question.text, text).catch((e) => alert('الرد اتبعت، بس البوت ما اتعلمهوش: ' + e.message));
   } catch (e) { alert('ماتأكدتش إن الرد اتبعت: ' + e.message); }
   sending = false; drawChat();
 }
@@ -224,10 +246,11 @@ document.addEventListener('click', (e) => {
   if ('cancel' in d) { delete replies[current]; return drawChat(); }
   if (d.react) return react(d.react, d.emoji);
   if (d.tab) { tab = d.tab; return drawList(); }
-  if (d.id) { showBlocks = false; current = d.id; drawList(); return drawChat(); }
+  if (d.id) { showBlocks = false; teach = false; current = d.id; drawList(); return drawChat(); }
   if ('back' in d) { current = null; drawList(); return drawChat(); }
   if ('done' in d) return updateDoc(doc(db, 'inbox', current), { status: 'done' }).catch((x) => alert(x.message));
 });
+document.addEventListener('change', (e) => { if (e.target.id === 'teach') teach = e.target.checked; });
 document.addEventListener('input', (e) => { if (e.target.id === 'text') drafts[current] = e.target.value; });
 document.addEventListener('keydown', (e) => { if (e.target.id === 'text' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
 document.addEventListener('submit', async (e) => {
