@@ -118,11 +118,12 @@ async function findItems(key, rows, contents, customer) {
   const cats = [...new Set(rows.map((r) => r.cat))];
   const plan = parseJson(await gemini(key, `حدد المطلوب في آخر سؤال (ممكن يكون فيه غلطات كتابة، مثلاً "جربات" يعني جرابات).
 الأقسام الموجودة: ${JSON.stringify(cats)}
-رجّع JSON: {"cats": ["أسماء الأقسام المناسبة بالظبط من القايمة"], "words": ["كلمات لازم تكون في اسم الصنف زي الموديل، بالشكل المكتوب في الأسماء غالباً بالإنجليزي"], "budget": الميزانية اللي قالها رقم أو 0}. خد نوع الصنف من المحادثة كلها حتى لو آخر رسالة ميزانية بس.
+رجّع JSON: {"cats": ["أسماء الأقسام المناسبة بالظبط من القايمة"], "words": ["كلمات لازم تكون في اسم الصنف زي الموديل، بالشكل المكتوب في الأسماء غالباً بالإنجليزي"], "budget": الميزانية اللي قالها رقم أو 0}. خد نوع الصنف من المحادثة كلها حتى لو آخر رسالة ميزانية بس. وكمان "type": "phone" لو بيسأل على جهاز نفسه، أو "acc" لو إكسسوار، أو "none". وكمان "used": true لو طلب مستعمل أو "كسر زيرو" (يعني مستعمل استعمال خفيف).
 لو السؤال مش عن أصناف رجّع القايمتين فاضيين.`, transcript(contents), true)) || {};
   const want = plan.cats || [], words = (plan.words || []).map((w) => String(w).toLowerCase());
   if (!want.length && !words.length) return '';
-  const inCat = rows.filter((r) => !want.length || want.includes(r.cat));
+  const inCat = rows.filter((r) => (!want.length || want.includes(r.cat)) &&
+    (plan.type === 'phone' ? (String(plan.used) === 'true' ? r.place.startsWith('used') : !r.place.startsWith('acc')) : plan.type === 'acc' ? r.place.startsWith('acc') : true));
   let list = inCat.filter((r) => words.every((w) => r.name.toLowerCase().includes(w)));
   let note = '';
   if (!list.length && want.length) { list = inCat; note = '(مالقيتش الموديل بالاسم، دي كل أصناف القسم)\n'; }
@@ -157,6 +158,8 @@ async function customerReply(key, site, contents, q) {
 - في السعر اكتب اسم الصنف والسعر بس. ماتذكرش كميات ولا أكواد.
 - لو السؤال ناقص اسأل الأول: السماعة (سلك، ايربودز، طوق، بيتس)، الشاحن (ايفون ولا اندرويد وكام وات)، الجراب والاسكرين (موبايل إيه)، الايفون (الموديل، وبضريبة ولا من غير).
 - افهم غلطات الكتابة.
+- "كسر زيرو" معناها مستعمل استعمال خفيف. لو الزبون طلب كسر زيرو أو مستعمل، اعرض من المستعمل بس.
+- لو بيسأل على جهاز (موبايل أو تابلت) ماتعرضش عليه إكسسوارات بداله. ولو الصنف أو الموديل المطلوب نفسه مش في الأصناف: missing = true، وماترشحش حاجة تانية.
 - اتصرف زي البياع:
   1) لو بيسأل عن نوع عموماً ومقالش ميزانية ولا صنف معين: قول إنه عندنا ويبدأ من كذا لحد كذا (من "رينج الأسعار") واسأله "حضرتك في رينج كام يا فندم؟". ماتذكرش أسماء أصناف، وخلي item فاضي.
   2) لما يقول الرينج: رشحله من الأصناف اللي قدامك صنفين بالكتير باسمهم وسعرهم. ماتكررش رقم الرينج اللي قاله. لو مفيش حاجة في رينجه قوله الأسعار بتبدأ من كام.
@@ -167,7 +170,7 @@ async function customerReply(key, site, contents, q) {
 - سؤال عام عن صنف (زي "عندكم جرابات؟" أو "عندكم اسكرينات؟"): sure = true واسأله على الموديل أو النوع. السؤال التوضيحي رد مؤكد.
 - لو مش متأكد، أو شكوى، أو استبدال، أو طلب موظف: sure = false.
 - ماتقولش أبداً "هسأل وأبلغ حضرتك".
-${tone ? 'شكل ونبرة الرد المطلوبين (ماتغيرش القواعد اللي فوق):\n' + tone + '\n' : ''}رجّع JSON: {"sure": true/false, "reply": "الرد"}
+${tone ? 'شكل ونبرة الرد المطلوبين (ماتغيرش القواعد اللي فوق):\n' + tone + '\n' : ''}رجّع JSON: {"sure": true/false, "missing": true/false, "reply": "الرد"}
 
 معلومات المحل:
 ${site.blocks.map((b) => `- ${b.title}: ${b.text}`).join('\n') || '(مفيش)'}
@@ -175,6 +178,7 @@ ${site.blocks.map((b) => `- ${b.title}: ${b.text}`).join('\n') || '(مفيش)'}
 ${found || 'نتيجة البحث: (مفيش أصناف)'}`;
   const raw = await gemini(key, rules, transcript(contents), true);
   const out = parseJson(raw) || { sure: true, reply: raw.trim() };
+  if (String(out.missing) === 'true') return 'هسأل وأبلغ حضرتك يا فندم';
   return String(out.sure) === 'true' && out.reply ? out.reply : '↪️ هنا البوت مش هيرد، وهيحوّل السؤال ليك.';
 }
 
