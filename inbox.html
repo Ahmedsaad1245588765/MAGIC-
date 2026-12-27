@@ -80,7 +80,7 @@ const linked = (s) => esc(s).replace(/https:\/\/[^\s<]+/g, (u) => `<a href="${u}
 const time = (t) => (t ? new Date(t).toLocaleString('ar-EG', { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'numeric' }) : '');
 
 function shell() {
-  $app.innerHTML = `<aside><nav class="nav"><a class="" href="index.html">💰 الأسعار</a><a class="on" href="inbox.html">👥 العملاء</a>${role === 'owner' ? '<a href="users.html">🧑‍💼 اليوزرات</a>' : ''}</nav><div class="bar"><div><b>رسايل ماجيك</b><br><small>👤 ${esc(userName)}</small></div><span>${role === 'owner' ? '<button data-url>⚙ رابط الإرسال</button> ' : ''}<button data-blocks>🧱 البلوكات</button> <button data-out>خروج</button></span></div>
+  $app.innerHTML = `<aside><nav class="nav"><a class="" href="index.html">💰 الأسعار</a><a class="on" href="inbox.html">👥 العملاء</a>${role === 'owner' ? '<a href="users.html">🧑‍💼 اليوزرات</a>' : ''}</nav><div class="bar"><div><b>رسايل ماجيك</b><br><small>👤 ${esc(userName)}</small></div><span>${role === 'owner' ? '<button data-url>⚙ رابط الإرسال</button> <button data-style>🤖 أسلوب البوت</button> ' : ''}<button data-blocks>🧱 البلوكات</button> <button data-out>خروج</button></span></div>
     <div class="tabs" id="tabs"></div><div class="list" id="list"></div></aside><main id="chat"></main>`;
 }
 
@@ -245,6 +245,16 @@ onAuthStateChanged(auth, async (u) => {
   }, (e) => alert('مقدرتش أقرا البلوكات، انشر القواعد الجديدة. ' + e.message));
 });
 
+// أسلوب رد جيميناي (البوت بيقراه من settings/botStyle)
+async function askStyle() {
+  const ref = doc(db, 'settings', 'botStyle');
+  const old = (await getDoc(ref)).data()?.text || '';
+  const text = prompt('اكتب شكل وأسلوب رد البوت (مثلاً: رد في سطرين، ابدأ بـ أهلاً يا فندم، ومعاه إيموجي واحد)', old);
+  if (text === null) return;
+  await setDoc(ref, { text: text.trim() });
+  alert('اتحفظ ✅');
+}
+
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -252,6 +262,7 @@ document.addEventListener('click', (e) => {
   if ('google' in d) return signInWithPopup(auth, new GoogleAuthProvider()).catch((x) => login(x.message));
   if ('out' in d) return signOut(auth);
   if ('url' in d) return askUrl().catch((x) => alert(x.message));
+  if ('style' in d) return askStyle().catch((x) => alert(x.message));
   if ('blocks' in d) { showBlocks = !showBlocks; editing = null; return drawChat(); }
   if (d.editBlock) { editing = d.editBlock; return drawChat(); }
   if (d.delBlock) { if (confirm('تحذف البلوك ده؟')) deleteDoc(doc(db, 'blocks', d.delBlock)).catch((x) => alert(x.message)); return; }
