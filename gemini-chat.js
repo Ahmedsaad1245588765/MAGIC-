@@ -118,7 +118,7 @@ async function findItems(key, rows, contents, customer) {
   const cats = [...new Set(rows.map((r) => r.cat))];
   const plan = parseJson(await gemini(key, `حدد المطلوب في آخر سؤال (ممكن يكون فيه غلطات كتابة، مثلاً "جربات" يعني جرابات).
 الأقسام الموجودة: ${JSON.stringify(cats)}
-رجّع JSON: {"cats": ["أسماء الأقسام المناسبة بالظبط من القايمة"], "words": ["كلمات لازم تكون في اسم الصنف زي الموديل، بالشكل المكتوب في الأسماء غالباً بالإنجليزي"]}.
+رجّع JSON: {"cats": ["أسماء الأقسام المناسبة بالظبط من القايمة"], "words": ["كلمات لازم تكون في اسم الصنف زي الموديل، بالشكل المكتوب في الأسماء غالباً بالإنجليزي"], "budget": الميزانية اللي قالها رقم أو 0}. خد نوع الصنف من المحادثة كلها حتى لو آخر رسالة ميزانية بس.
 لو السؤال مش عن أصناف رجّع القايمتين فاضيين.`, transcript(contents), true)) || {};
   const want = plan.cats || [], words = (plan.words || []).map((w) => String(w).toLowerCase());
   if (!want.length && !words.length) return '';
@@ -129,9 +129,16 @@ async function findItems(key, rows, contents, customer) {
   // العميل: نفس شرط البوت (الإكسسوار 3 قطع على الأقل)
   const stock = list.filter((r) => customer ? r.price > 1 && r.qty >= (r.place.startsWith('acc') ? 3 : 1) : r.qty > 0).sort((a, b) => a.price - b.price);
   if (!stock.length) return 'نتيجة البحث: مفيش صنف متوفر مطابق.';
+  const budget = Number(plan.budget) || 0;
+  if (customer && budget) {
+    const near = stock.filter((r) => r.price <= budget).slice(-6);
+    return `رينج الأسعار: من ${stock[0].price} لـ ${stock[stock.length - 1].price} جنيه.
+أصناف في حدود ميزانيته (الاسم|السعر):
+${near.map((r) => `${r.name}|${r.price}`).join('\n') || '(مفيش)'}`;
+  }
   const step = Math.max(1, stock.length / 250);
   const sample = Array.from({ length: Math.min(250, stock.length) }, (_, i) => stock[Math.floor(i * step)]);
-  return `${note}نتيجة البحث: ${stock.length} صنف متوفر، السعر من ${stock[0].price} لـ ${stock[stock.length - 1].price}.
+  return `${note}نتيجة البحث: ${stock.length} صنف متوفر، رينج الأسعار من ${stock[0].price} لـ ${stock[stock.length - 1].price}.
 ${customer ? '(الاسم|السعر)' : '(الاسم|القسم|السعر|الكمية|المكان)'}
 ${sample.map((r) => customer ? `${r.name}|${r.price}` : `${r.name}|${r.cat}|${r.price}|${r.qty}|${r.place}`).join('\n')}`;
 }
@@ -150,6 +157,11 @@ async function customerReply(key, site, contents, q) {
 - في السعر اكتب اسم الصنف والسعر بس. ماتذكرش كميات ولا أكواد.
 - لو السؤال ناقص اسأل الأول: السماعة (سلك، ايربودز، طوق، بيتس)، الشاحن (ايفون ولا اندرويد وكام وات)، الجراب والاسكرين (موبايل إيه)، الايفون (الموديل، وبضريبة ولا من غير).
 - افهم غلطات الكتابة.
+- اتصرف زي البياع:
+  1) لو بيسأل عن نوع عموماً ومقالش ميزانية ولا صنف معين: قول إنه عندنا ويبدأ من كذا لحد كذا (من "رينج الأسعار") واسأله "حضرتك في رينج كام يا فندم؟". ماتذكرش أسماء أصناف، وخلي item فاضي.
+  2) لما يقول الرينج: رشحله من الأصناف اللي قدامك صنفين بالكتير باسمهم وسعرهم. ماتكررش رقم الرينج اللي قاله. لو مفيش حاجة في رينجه قوله الأسعار بتبدأ من كام.
+  3) لو سأل عن صنف معين باسمه أو موديله: قول اسمه وسعره.
+  - ممنوع تذكر أسعار أكتر من صنفين في الرد الواحد (غير رقمين الرينج).
 - لو الرسالة تحية بس: sure = true ورد التحية وبعدها بالنص: "أقدر أساعدك إزاي يا فندم؟". إنت اللي بتساعد الزبون، مش العكس.
 - لو شكر: sure = true ورد "العفو يا فندم، تحت أمرك".
 - سؤال عام عن صنف (زي "عندكم جرابات؟" أو "عندكم اسكرينات؟"): sure = true واسأله على الموديل أو النوع. السؤال التوضيحي رد مؤكد.
